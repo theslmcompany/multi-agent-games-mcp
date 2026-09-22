@@ -12,8 +12,11 @@ import { randomUUID } from "crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { toNodeHandler, fromNodeHeaders } from "better-auth/node";
 import { JoinGameSchema, MakeMoveSchema, SetEmotionSchema, NewGameSchema } from "./types.js";
 import { game } from "./game.js";
+import { env } from "./env.js";
+import { auth } from "./auth.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -203,7 +206,7 @@ function createMcpServer(playerId: string | null): McpServer {
 
 async function main() {
   const app = express();
-  const port = Number(process.env.PORT) || 9006;
+  const port = env.port;
 
   app.use(
     cors({
@@ -212,9 +215,25 @@ async function main() {
       allowedHeaders: ["content-type", "mcp-session-id", "x-player-id"],
     })
   );
+
+  // Auth routes must be mounted BEFORE express.json(): better-auth reads the
+  // raw request body itself.
+  app.all("/api/auth/*splat", toNodeHandler(auth));
+
   app.use(express.json());
 
   app.get("/health", (_req, res) => res.json({ status: "ok" }));
+
+  // Portal API: the signed-in user, or 401.
+  app.get("/api/me", async (req: Request, res: Response) => {
+    const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
+    if (!session) {
+      res.status(401).json({ error: "Not signed in." });
+      return;
+    }
+    const { id, name, email, image } = session.user;
+    res.json({ user: { id, name, email, image } });
+  });
 
   app.post("/mcp", async (req: Request, res: Response) => {
     const sessionId = req.headers["mcp-session-id"] as string | undefined;
@@ -266,8 +285,27 @@ async function main() {
     await transports[sessionId]!.handleRequest(req, res);
   });
 
+  // Portal SPA: static build at "/", with a history fallback for client routes.
+  // Registered last so /mcp, /health and /api keep precedence.
+  const portalDir = path.join(__dirname, "..", "dist", "portal");
+  app.use(express.static(portalDir));
+  app.get("/{*splat}", async (req: Request, res: Response, next) => {
+    if (req.path.startsWith("/api/") || req.path === "/mcp") return next();
+    try {
+      await fs.access(path.join(portalDir, "index.html"));
+    } catch {
+      res
+        .status(503)
+        .type("text/plain")
+        .send("Portal not built yet. Run `pnpm build:portal` (or `pnpm portal:dev` for live reload).");
+      return;
+    }
+    res.sendFile(path.join(portalDir, "index.html"));
+  });
+
   app.listen(port, "0.0.0.0", () => {
     console.log(`Multi-agent games MCP server running on http://0.0.0.0:${port}`);
+    console.log(`Portal: ${env.baseUrl}`);
   });
 }
 

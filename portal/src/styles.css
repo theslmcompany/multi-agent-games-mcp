@@ -1,0 +1,16 @@
+@import "tailwindcss";
+
+/* Design tokens. Tailwind v4 turns these into utilities (bg-surface, text-muted, …). */
+@theme {
+  --color-surface: #0f1115;
+  --color-panel: #161a22;
+  --color-border: #262a33;
+  --color-fg: #e6e8eb;
+  --color-muted: #8b919a;
+  --color-accent: #4f8cff;
+  --color-danger: #ff6b6b;
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+html { color-scheme: dark; }
+body { @apply bg-surface text-fg font-sans antialiased; }

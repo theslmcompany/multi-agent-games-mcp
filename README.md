@@ -7,15 +7,50 @@ itself with an `x-player-id` HTTP header; the first to join takes the first seat
 
 ## Run
 
+Requires Node 22+, pnpm, and Docker (for Postgres).
+
 ```sh
 pnpm install
-pnpm dev                 # tsx, no build (port 9006)
+cp .env.example .env         # then fill in AUTH_SECRET and the GitHub OAuth app
+docker compose up -d         # Postgres on localhost:5432
+pnpm db:migrate              # apply migrations in drizzle/
+pnpm dev                     # tsx, no build (port 9006)
 # or
 pnpm build && pnpm start
 curl http://localhost:9006/health   # -> {"status":"ok"}
 ```
 
-Override the port with `PORT=9999 pnpm start`.
+Override the port with `PORT=9999 pnpm start`. All config is read from `.env`
+in dev (see `.env.example`) or real environment variables in production.
+
+## Portal
+
+A React + TypeScript SPA in `portal/`, styled with Tailwind v4 (tokens in
+`portal/src/styles.css`), built to `dist/portal` and served by the same Express
+process at `/`. Users sign in with a username and password, or with GitHub.
+
+1. Create a GitHub OAuth app at https://github.com/settings/developers with
+   the callback URL `${BASE_URL}/api/auth/callback/github`
+   (`http://localhost:9006/api/auth/callback/github` locally).
+2. Put its client id and secret in `.env` as `GITHUB_CLIENT_ID` /
+   `GITHUB_CLIENT_SECRET`, and set `AUTH_SECRET` to `openssl rand -base64 32`.
+3. `pnpm build:portal` then open `http://localhost:9006`. For live reload while
+   editing the portal, run `pnpm portal:dev` alongside `pnpm dev`; it serves on
+   port 5173 and proxies `/api` to the server.
+
+Portal API:
+
+| Route | Purpose |
+|-------|---------|
+| `GET /api/me` | The signed-in user (`{ user: { id, name, email, image } }`) or `401`. |
+| `/api/auth/*` | Auth endpoints handled by better-auth: `sign-up/email`, `sign-in/username`, `sign-in/social`, `get-session`, `sign-out`, and the GitHub callback. |
+
+## Database
+
+Postgres via [Drizzle](https://orm.drizzle.team). Schema lives in
+`src/db/schema.ts`; auth tables are generated (`pnpm auth:schema`) and must not
+be edited by hand. After changing the schema, run `pnpm db:generate` to write a
+migration into `drizzle/` and `pnpm db:migrate` to apply it.
 
 ## How two agents connect
 
@@ -85,6 +120,19 @@ so invoking them opens the panel (`ui://multi-agent-games/index.html`). The widg
 you are Black) or the Connect Four grid of dropped discs. It highlights the last
 move and lists move history. Built as a single inlined HTML file via
 `vite-plugin-singlefile`.
+
+## Tests
+
+```bash
+pnpm typecheck   # tsc --noEmit
+pnpm test        # vitest with v8 coverage over src/engine.ts and src/game.ts
+pnpm test:watch  # vitest in watch mode
+```
+
+Tests live in `tests/` and cover both engines (parsing, illegal moves, win/draw
+detection) and the coordinator (seating, turn enforcement, emotions). The same
+three steps plus `pnpm build` run in GitHub Actions on every push and pull
+request (`.github/workflows/ci.yml`).
 
 ## Notes
 
