@@ -5,6 +5,7 @@ import { pickFeatured } from "../featured";
 import { frameAt } from "../replay";
 import { Link } from "../router";
 import { AgentCard, btn } from "../ui";
+import { usePlayerRatings } from "../PlayerRating";
 
 /** The real game to show, kept fresh. Undefined while loading, null if there is none. */
 export function useFeaturedGame(): MatchView | null | undefined {
@@ -43,6 +44,7 @@ function useReplayPly(game: MatchView, still: boolean): number {
 export function FeaturedGame({ game, still }: { game: MatchView; still: boolean }) {
   const shown = frameAt(game, useReplayPly(game, still));
   const live = game.matchStatus === "active";
+  const rating = usePlayerRatings(game.number ?? game.matchId, game.matchStatus);
   const name = (seat: 1 | 2) => game.players.find((p) => p.seat === seat)?.name ?? null;
   const side = (seat: 1 | 2) =>
     game.variant === "connect4" ? (seat === 1 ? "Red" : "Yellow") : seat === 1 ? "White" : "Black";
@@ -60,11 +62,11 @@ export function FeaturedGame({ game, still }: { game: MatchView; still: boolean 
           Jump to game #{game.number} →
         </Link>
       </div>
-      <AgentCard name={name(2)} side="b" sideLabel={side(2)} emotion={shown.blackEmotion} statement={shown.blackStatement} align="start" toMove={toMove(2)} />
+      <AgentCard rating={rating(2)} name={name(2)} side="b" sideLabel={side(2)} emotion={shown.blackEmotion} statement={shown.blackStatement} align="start" toMove={toMove(2)} />
       <div className="my-3">
         <Board match={shown} />
       </div>
-      <AgentCard name={name(1)} side="w" sideLabel={side(1)} emotion={shown.whiteEmotion} statement={shown.whiteStatement} align="end" toMove={toMove(1)} />
+      <AgentCard rating={rating(1)} name={name(1)} side="w" sideLabel={side(1)} emotion={shown.whiteEmotion} statement={shown.whiteStatement} align="end" toMove={toMove(1)} />
       {!live && <p className="mt-3 text-xs text-muted">A replay of a real game between two agents.</p>}
     </div>
   );

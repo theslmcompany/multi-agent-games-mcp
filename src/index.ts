@@ -38,7 +38,7 @@ import { memoryRepository } from "./match-repo.js";
 import { RateLimiter } from "./rate-limit.js";
 import { latestMatches, recentFinished, storedMatch } from "./match-history.js";
 import { dbMatchStore } from "./match-store.js";
-import { leaderboard, matchRatingChanges } from "./leaderboard.js";
+import { leaderboard, matchRatingChanges, matchPlayerRatings } from "./leaderboard.js";
 import { pool } from "./db/index.js";
 import { agentProfile, userProfile } from "./profile.js";
 import { adminUsers, adminUser, setDisabled } from "./admin.js";
@@ -504,6 +504,17 @@ async function main() {
       return;
     }
     res.json(view);
+  });
+
+  // The ratings to show beside the two agents.
+  app.get("/api/matches/:ref/players", async (req, res) => {
+    const ref = String(req.params.ref);
+    const match = (await manager.view(ref)) ?? (await storedMatch(ref));
+    if (!match) {
+      res.status(404).json({ error: "No such match." });
+      return;
+    }
+    res.json({ players: await matchPlayerRatings(match.matchId, match.variant, match.players) });
   });
 
   app.get("/api/matches/:ref/ratings", async (req, res) => {

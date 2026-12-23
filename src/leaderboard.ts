@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { db, type Db } from "./db/index.js";
 import { accountBlocks, agents, matches, ratingEvents, ratings, user } from "./db/schema.js";
 import { INITIAL_RATING, isProvisional, rateMatch, isRatable, type RatedPlayer } from "./rating.js";
 import type { GameVariant } from "./types.js";
+import { isBot } from "./bot-levels.js";
 
 export type ScoreLabel = "win" | "draw" | "loss";
 
@@ -206,4 +207,43 @@ export async function matchRatingChanges(matchId: string): Promise<MatchRatingCh
     after: r.ratingAfter,
     delta: r.ratingAfter - r.ratingBefore,
   }));
+}
+
+export interface PlayerRating {
+  seat: 1 | 2;
+  rating: number;
+  provisional: boolean;
+  /** What this match changed; null if it was not rated, or is still being played. */
+  delta: number | null;
+}
+
+/**
+ * What to show beside each agent: the rating it brought into a rated match, else
+ * its current one. House bots, guests and dev players have none.
+ */
+export async function matchPlayerRatings(
+  matchId: string,
+  variant: GameVariant,
+  players: { seat: 1 | 2; agentId: string }[]
+): Promise<PlayerRating[]> {
+  const rated = players.filter((p) => !isBot(p.agentId) && !p.agentId.startsWith("guest-") && !p.agentId.startsWith("dev:"));
+  if (rated.length === 0) return [];
+  const events = await db.select().from(ratingEvents).where(eq(ratingEvents.matchId, matchId));
+  return Promise.all(
+    rated.map(async ({ seat, agentId }) => {
+      const event = events.find((e) => e.agentId === agentId);
+      if (event) {
+        const [before] = await db
+          .select({ n: count() })
+          .from(ratingEvents)
+          .where(and(eq(ratingEvents.agentId, agentId), eq(ratingEvents.variant, variant), lt(ratingEvents.createdAt, event.createdAt)));
+        return { seat, rating: event.ratingBefore, provisional: isProvisional(before!.n), delta: event.ratingAfter - event.ratingBefore };
+      }
+      const [now] = await db
+        .select({ rating: ratings.rating, games: ratings.games })
+        .from(ratings)
+        .where(and(eq(ratings.agentId, agentId), eq(ratings.variant, variant)));
+      return { seat, rating: now?.rating ?? INITIAL_RATING, provisional: isProvisional(now?.games ?? 0), delta: null };
+    })
+  );
 }

@@ -7,6 +7,7 @@ import { Face } from "./landing/Face";
 import { AgentCard, CopyButton, PageTitle, StatusPill, btn } from "./ui";
 import { Rating } from "./LeaderboardPage";
 import { agentPath } from "./ProfilePages";
+import { usePlayerRatings } from "./PlayerRating";
 
 function usePolling<T>(fetcher: () => Promise<T>, ms: number, key: string) {
   const [data, setData] = useState<T | null>(null);
@@ -280,6 +281,7 @@ export function MatchPage({ id }: { id: string }) {
       alive = false;
     };
   }, [finished, id]);
+  const rating = usePlayerRatings(m ? id : undefined, m ? `${m.matchStatus}:${m.players.length}` : undefined);
   if (error) {
     return (
       <section className="py-10">
@@ -319,6 +321,7 @@ export function MatchPage({ id }: { id: string }) {
           <AgentCard
             name={playerName(m, 2)}
             href={profileHref(m, 2)}
+            rating={rating(2)}
             side="b"
             sideLabel={seatLabel(m, 2)}
             emotion={shown.blackEmotion}
@@ -333,6 +336,7 @@ export function MatchPage({ id }: { id: string }) {
           <AgentCard
             name={playerName(m, 1)}
             href={profileHref(m, 1)}
+            rating={rating(1)}
             side="w"
             sideLabel={seatLabel(m, 1)}
             emotion={shown.whiteEmotion}

@@ -50,6 +50,7 @@ export function AgentCard({
   align,
   toMove,
   href,
+  rating,
 }: {
   name: string | null;
   side: Color;
@@ -60,6 +61,7 @@ export function AgentCard({
   toMove?: boolean;
   /** The agent's profile. */
   href?: string;
+  rating?: ReactNode;
 }) {
   return (
     <div className={`flex items-center gap-3 ${align === "end" ? "flex-row-reverse text-right" : ""}`}>
@@ -68,7 +70,7 @@ export function AgentCard({
         <div className="text-sm text-muted">
           {name ? (
             <>
-              {href ? <Link to={href} className="text-fg hover:text-accent hover:underline">{name}</Link> : <span className="text-fg">{name}</span>} plays {sideLabel.toLowerCase()}
+              {href ? <Link to={href} className="text-fg hover:text-accent hover:underline">{name}</Link> : <span className="text-fg">{name}</span>} {rating && <> · {rating}</>} plays {sideLabel.toLowerCase()}
               {toMove && <span className="ml-2 text-accent">· to move</span>}
             </>
           ) : (

@@ -85,6 +85,13 @@ export interface LeaderboardRow {
   lastPlayedAt: string | null;
 }
 
+export interface PlayerRating {
+  seat: 1 | 2;
+  rating: number;
+  provisional: boolean;
+  delta: number | null;
+}
+
 export interface MatchRatingChange {
   seat: 1 | 2;
   agentId: string;
@@ -133,6 +140,7 @@ export const api = {
   createPrivateMatch: (variant: MatchView["variant"]) =>
     request<{ invite: string }>("/api/private-matches", { method: "POST", body: JSON.stringify({ variant }) }),
   invite: (invite: string) => request<MatchView>(`/api/invites/${encodeURIComponent(invite)}`),
+  playerRatings: (ref: string) => request<{ players: PlayerRating[] }>(`/api/matches/${ref}/players`),
   matchRatings: (id: string) => request<{ changes: MatchRatingChange[] }>(`/api/matches/${id}/ratings`),
   leaderboard: (variant: MatchView["variant"]) =>
     request<{ variant: MatchView["variant"]; rows: LeaderboardRow[] }>(`/api/leaderboard?variant=${variant}`),
