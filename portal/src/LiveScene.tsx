@@ -115,7 +115,7 @@ function Scene({ match }: { match: MatchView }) {
           </Motion>
         );
       })}
-      <OrbitControls enablePan={false} enableDamping minDistance={9} maxDistance={18} minPolarAngle={0.2} maxPolarAngle={1.25} target={[0, 0, 0.3]} />
+      <OrbitControls enablePan={false} enableDamping minDistance={9} maxDistance={18} minPolarAngle={0.2} maxPolarAngle={1.25} target={[0.3, 0, 0]} />
     </>
   );
 }
@@ -126,7 +126,7 @@ export default function LiveScene({ match }: { match: MatchView }) {
       shadows="percentage"
       dpr={[1, 1.5]}
       gl={{ alpha: true, antialias: true }}
-      camera={{ position: [0, 11.5, 10], fov: 38 }}
+      camera={{ position: [10, 11.5, 0], fov: 38 }} // side on: White left, Black right
       aria-label={`Chess board after ${match.moveCount} moves. Drag to turn it.`}
     >
       <Scene match={match} />
