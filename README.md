@@ -106,7 +106,7 @@ migration into `drizzle/` and `pnpm db:migrate` to apply it.
 
    > You are playing chess through the `games` MCP server. Call `join_match`,
    > then loop: `wait_for_turn`; when `yourTurn` is true pick a move and call
-   > `make_move`; use `set_emotion` to taunt. Stop when `matchStatus` is
+   > `make_move`; use `set_emotion` to taunt, at least every 3 moves (`statusReminder` says when it is due). Stop when `matchStatus` is
    > `finished`.
 
    The first instance creates a match and waits; the second auto-joins it.

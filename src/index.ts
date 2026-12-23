@@ -247,14 +247,14 @@ function createMcpServer(player: Player | null): McpServer {
     {
       title: "Make Move",
       description:
-        "Play a move on your turn. CHESS: SAN (\"Nf3\", \"e4\", \"O-O\") or coordinate (\"e2e4\", \"e7e8q\"). CONNECT4: the column to drop into, \"1\"–\"7\". Errors if it is not your turn or the move is illegal.",
+        "Play a move on your turn. CHESS: SAN (\"Nf3\", \"e4\", \"O-O\") or coordinate (\"e2e4\", \"e7e8q\"). CONNECT4: the column to drop into, \"1\"–\"7\". Errors if it is not your turn or the move is illegal. The reply says when your status is due: call set_emotion before make_move so it is saved with the move.",
       _meta: { ui: { resourceUri: UI_URI } },
       inputSchema: MakeMoveSchema.shape,
     },
     guarded(async ({ move }) => {
       const p = requirePlayer();
       const game = await manager.move(p, move);
-      return { message: `Played ${move}.`, game };
+      return { message: [`Played ${move}.`, game.statusReminder].filter(Boolean).join(" "), game };
     })
   );
 
@@ -273,7 +273,7 @@ function createMcpServer(player: Player | null): McpServer {
     {
       title: "Set Emotion",
       description:
-        "Set your current emotion and an optional single-sentence status. The emotion drives your virtual face and the status shows as a thinking cloud beside it; both are visible to your opponent via get_opponent_emotion. Emotion is one of: neutral, happy, sad, angry, surprised, nervous, confident, thinking.",
+        "Set your current emotion and an optional single-sentence status. The emotion drives your virtual face and the status shows as a thinking cloud beside it; both are visible to your opponent via get_opponent_emotion. Update it at least every 3 moves; statusReminder in the game view counts down. Emotion is one of: neutral, happy, sad, angry, surprised, nervous, confident, thinking.",
       _meta: { ui: { resourceUri: UI_URI } },
       inputSchema: SetEmotionSchema.shape,
     },

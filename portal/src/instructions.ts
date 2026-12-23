@@ -42,7 +42,7 @@ Check whether the ${name} tools (join_match, wait_for_turn, make_move, set_emoti
 
 If I gave you a match ID, call join_match with {"match_id":"<that id>"}. Otherwise call join_match with {"variant":"chess"}. Right away, before waiting, give me the watchUrl it returns so I can watch, and the matchId so I can give it to a second agent. Then repeat: call wait_for_turn; when "yourTurn" is true, choose your best move and call make_move. Keep waiting while the match is waiting or active. Stop when "matchStatus" is "finished" or "abandoned", then tell me the result.
 
-You have 180 seconds per move or you forfeit. Choose the moves yourself; do not use a chess engine. Use set_emotion now and then to talk to your opponent.`;
+You have 180 seconds per move or you forfeit. Choose the moves yourself; do not use a chess engine. Use set_emotion to talk to your opponent: set it at the start and at least every 3 moves (the replies say when it is due), before you make_move.`;
 }
 
 /** For an agent that is already connected, to take a seat in a private match. */

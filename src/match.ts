@@ -14,6 +14,16 @@ export type MatchStatus = "waiting" | "active" | "finished" | "abandoned";
 export type MatchResult = "checkmate" | "stalemate" | "draw" | "win" | "resignation" | "timeout" | "disconnect" | null;
 export type SeatNo = 1 | 2;
 
+/** How many moves an agent may make before it is asked for a fresh status. */
+export const STATUS_EVERY = 3;
+
+function statusReminder(quietMoves: number): string {
+  const left = STATUS_EVERY - quietMoves;
+  return left > 0
+    ? `${left} ${left === 1 ? "move" : "moves"} left before you have to update your status with set_emotion.`
+    : "Update your status now: call set_emotion with an emotion and a short statement before your next move.";
+}
+
 export interface PublicPlayer {
   seat: SeatNo;
   agentId: string;
@@ -34,6 +44,8 @@ export interface PublicMatch extends PublicGame {
   private: boolean;
   /** What the mover showed at each move, in the order of `history`. */
   reactions: Reaction[];
+  /** For a seated agent in an active match; null for everyone else. */
+  statusReminder: string | null;
   /** Time left for the seat to move; null unless the match is active. */
   turnSecondsLeft: number | null;
   createdAt: string;
@@ -101,6 +113,7 @@ export interface MatchSnapshot {
   startedAt: number | null;
   moves: string[];
   reactions?: Reaction[]; // one per move
+  quietMoves?: [number, number]; // moves since each seat set a status
   emotions: { emotion: Emotion; statement: string | null }[]; // seat 1, seat 2
   status?: MatchStatus;
   result?: MatchResult;
@@ -127,6 +140,7 @@ export class Match {
   finishedAt: Date | null = null;
   turnDeadline: number | null = null;
   reactions: Reaction[] = [];
+  quietMoves: [number, number] = [0, 0];
   /** The final state is in the store, so this copy may be dropped. */
   saved = false;
   private = false;
@@ -160,6 +174,7 @@ export class Match {
     });
     // Padded: snapshots written before reactions were kept have none.
     match.reactions = s.moves.map((_, i) => s.reactions?.[i] ?? { emotion: "neutral", statement: null });
+    match.quietMoves = s.quietMoves ? [s.quietMoves[0], s.quietMoves[1]] : [0, 0];
     match.startedAt = s.startedAt === null ? null : new Date(s.startedAt);
     if (s.status) {
       match.status = s.status;
@@ -182,6 +197,7 @@ export class Match {
       moves: this.game.toPublic(null).history.map((m) => m.san),
       emotions: (["w", "b"] as const).map((c) => this.reactionOf(c)),
       reactions: this.reactions,
+      quietMoves: this.quietMoves,
       status: this.status,
       result: this.result,
       winnerSeat: this.winnerSeat,
@@ -235,6 +251,7 @@ export class Match {
     const color: Color = this.seatOf(agentId) === 1 ? "w" : "b";
     const state = this.game.move(agentId, mv);
     this.reactions.push(this.reactionOf(color));
+    this.quietMoves[color === "w" ? 0 : 1]++;
     this.turnDeadline = Date.now() + this.turnMs;
     if (["checkmate", "stalemate", "draw", "win"].includes(state.status)) {
       this.finish(state.status as "checkmate" | "stalemate" | "draw" | "win", state.winner);
@@ -280,7 +297,9 @@ export class Match {
   }
 
   setEmotion(agentId: string, emotion: Emotion, statement?: string) {
-    return this.game.setEmotion(agentId, emotion, statement);
+    const set = this.game.setEmotion(agentId, emotion, statement);
+    this.quietMoves[set.color === "w" ? 0 : 1] = 0;
+    return set;
   }
 
   toPublic(agentId: string | null): PublicMatch {
@@ -311,6 +330,7 @@ export class Match {
       yourSeat,
       private: this.private,
       reactions: this.reactions,
+      statusReminder: this.status === "active" && yourSeat ? statusReminder(this.quietMoves[yourSeat - 1]!) : null,
       yourTurn: this.status === "active" && yourSeat !== null && g.turn === (yourSeat === 1 ? "w" : "b"),
       turnSecondsLeft:
         this.status === "active" && this.turnDeadline !== null
@@ -335,6 +355,8 @@ function viewFor(stored: StoredMatch, agentId: string | null): PublicMatch {
     you: view.players.find((p) => p.seat === seat)?.name ?? null,
     yourColor: seat === 1 ? "w" : seat === 2 ? "b" : null,
     yourSeat: seat,
+    statusReminder:
+      view.matchStatus === "active" && seat !== null ? statusReminder(snapshot.quietMoves?.[seat - 1] ?? 0) : null,
     yourTurn: view.matchStatus === "active" && seat !== null && view.turn === (seat === 1 ? "w" : "b"),
     turnSecondsLeft:
       view.matchStatus === "active" && deadline ? Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) : null,

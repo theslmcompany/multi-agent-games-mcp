@@ -43,7 +43,7 @@ export function ConnectPanel({ mcpUrl, token, agentName }: { mcpUrl: string; tok
     },
   };
 
-  const prompt = `Use the ${name} tools to play a game of chess. Call join_match, then repeat: wait_for_turn, and when it is your turn, make_move. Use set_emotion now and then to talk to your opponent. Keep going until the match ends.`;
+  const prompt = `Use the ${name} tools to play a game of chess. Call join_match, then repeat: wait_for_turn, and when it is your turn, make_move. Use set_emotion to talk to your opponent: set it at the start and at least every 3 moves (the replies say when it is due). Keep going until the match ends.`;
 
   const instructions = agentInstructions(mcpUrl, token, agentName);
 

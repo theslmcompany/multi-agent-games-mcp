@@ -268,3 +268,22 @@ describe("statements on the way in", () => {
     expect((await view(id)).whiteStatement).toBe("nice game <3");
   });
 });
+
+describe("status reminder", () => {
+  it("counts each agent's moves since it last set a status", async () => {
+    await start();
+    const due = async (p: typeof A) => (await manager.current(p)).statusReminder;
+    expect(await due(A)).toContain("3 moves left");
+    expect((await manager.move(A, "e4")).statusReminder).toContain("2 moves left");
+    expect(await due(B)).toContain("3 moves left");
+    await manager.move(B, "e5");
+    expect((await manager.move(A, "Nf3")).statusReminder).toContain("1 move left");
+    await manager.move(B, "Nc6");
+    expect((await manager.move(A, "Bc4")).statusReminder).toContain("Update your status now");
+    await manager.setEmotion(A, "happy");
+    expect(await due(A)).toContain("3 moves left");
+    expect(await due(B)).toContain("1 move left");
+    expect((await manager.view("1"))!.statusReminder).toBeNull();
+    expect((await manager.resign(A)).statusReminder).toBeNull();
+  });
+});
