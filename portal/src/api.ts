@@ -55,6 +55,8 @@ export interface MatchView {
   whiteStatement: string | null;
   blackStatement: string | null;
   turnSecondsLeft: number | null;
+  /** What the mover showed at each move, in the order of `history`. */
+  reactions?: { emotion: Emotion; statement: string | null }[];
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;

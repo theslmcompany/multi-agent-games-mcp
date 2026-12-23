@@ -33,7 +33,8 @@ describe("clips", () => {
   it("draws an animated GIF for both games", async () => {
     for (const [variant, moves] of [["chess", ["f3", "e5", "g4", "Qh4#"]], ["connect4", ["1", "2", "1"]]] as const) {
       const match = played(variant, [...moves]);
-      const gif = await clipGif(match, match.history.map((m) => ({ san: m.san, emotion: "happy", statement: "<ha> & ".repeat(15) })));
+      const reactions = match.history.map(() => ({ emotion: "happy" as const, statement: "<ha> & ".repeat(15) }));
+      const gif = await clipGif({ ...match, reactions });
       expect(gif.subarray(0, 6).toString()).toBe("GIF89a");
     }
   }, 30_000);

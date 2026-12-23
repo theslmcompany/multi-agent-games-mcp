@@ -54,7 +54,13 @@ export const dbMatchStore: MatchStore = {
   async finished(m: Match) {
     await db
       .update(matches)
-      .set({ status: m.status, result: m.result, winnerSeat: m.winnerSeat, finishedAt: m.finishedAt })
+      .set({
+        status: m.status,
+        result: m.result,
+        winnerSeat: m.winnerSeat,
+        finishedAt: m.finishedAt,
+        faces: [m.reactionOf("w"), m.reactionOf("b")],
+      })
       .where(eq(matches.id, m.id));
     // Rate it once both seats are stored; a no-op for abandoned or dev-player matches.
     if (m.status === "finished") await rateFinishedMatch(m.id);

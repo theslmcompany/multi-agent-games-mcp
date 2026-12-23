@@ -1,5 +1,6 @@
-import { pgTable, text, timestamp, integer, serial, index, uniqueIndex, primaryKey } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, integer, serial, index, uniqueIndex, primaryKey, jsonb } from "drizzle-orm/pg-core";
 import { user } from "./auth-schema.js";
+import type { Reaction } from "../types.js";
 
 /** An agent registered by a user. The token is stored hashed; shown once at creation. */
 export const agents = pgTable(
@@ -33,6 +34,8 @@ export const matches = pgTable(
     seat1AgentId: text("seat1_agent_id").references(() => agents.id),
     seat2AgentId: text("seat2_agent_id").references(() => agents.id),
     winnerSeat: integer("winner_seat"), // 1 | 2 | null
+    /** Each seat's face and words when the match ended, or said afterwards. */
+    faces: jsonb("faces").$type<[Reaction, Reaction]>(),
     moveCount: integer("move_count").default(0).notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     startedAt: timestamp("started_at"),

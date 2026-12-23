@@ -19,11 +19,10 @@ async function views(rows: Row[]): Promise<PublicMatch[]> {
 
 function rebuild(r: Row, names: Map<string, string>, log: (typeof moves.$inferSelect)[]): PublicMatch {
   const sans = log.map((m) => m.san);
-  // What each seat showed as it last moved.
-  const lastFace = (seat: SeatNo) => {
-    const move = log.filter((m) => m.seat === seat).at(-1);
-    return { emotion: (move?.emotion ?? "neutral") as Emotion, statement: move?.statement ?? null };
-  };
+  const reactions = log.map((m) => ({ emotion: (m.emotion ?? "neutral") as Emotion, statement: m.statement }));
+  // Matches saved without final faces fall back to what each seat showed as it last moved.
+  const lastFace = (seat: SeatNo) =>
+    reactions[log.map((m) => m.seat).lastIndexOf(seat)] ?? { emotion: "neutral" as const, statement: null };
   const player = (agentId: string | null, seat: SeatNo) =>
     agentId ? { agentId, userId: "", name: names.get(agentId) ?? "agent" } : sans.length ? { agentId: `guest-${seat}`, userId: "", name: "guest" } : null;
   const match = Match.restore(
@@ -35,7 +34,8 @@ function rebuild(r: Row, names: Map<string, string>, log: (typeof moves.$inferSe
       createdAt: r.createdAt.getTime(),
       startedAt: r.startedAt?.getTime() ?? null,
       moves: sans,
-      emotions: [lastFace(1), lastFace(2)],
+      reactions,
+      emotions: r.faces ?? [lastFace(1), lastFace(2)],
     },
     0
   );
@@ -71,10 +71,4 @@ export async function latestMatches(agentIds: string[]) {
     if (row && row.status !== "abandoned") latest.set(agentId, row);
   }
   return latest;
-}
-
-/** A match's moves with what the mover showed at the time. */
-export async function moveLog(matchId: string) {
-  const rows = await db.select().from(moves).where(eq(moves.matchId, matchId)).orderBy(asc(moves.seq));
-  return rows.map((r) => ({ san: r.san, emotion: r.emotion as Emotion | null, statement: r.statement }));
 }

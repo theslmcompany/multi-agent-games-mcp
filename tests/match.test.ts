@@ -183,3 +183,25 @@ describe("ended and recovered matches", () => {
     expect(await repo.legacy()).toEqual([]);
   });
 });
+
+describe("reactions", () => {
+  it("records one per move and saves a parting word after the game", async () => {
+    const saved: (string | null)[] = [];
+    manager = make({ ...store, finished: async (m) => void saved.push(m.reactionOf("w").statement) });
+    const id = await start();
+    await manager.setEmotion(A, "confident", "Watch this.");
+    await manager.move(A, "f3");
+    await manager.move(B, "e5");
+    await manager.setEmotion(A, "nervous", "Hm.");
+    await manager.move(A, "g4");
+    await manager.move(B, "Qh4#");
+    await manager.setEmotion(A, "sad", "Good game.");
+
+    const ended = await view(id);
+    expect(ended.reactions.map((r) => r.statement)).toEqual(["Watch this.", null, "Hm.", null]);
+    expect(ended.whiteStatement).toBe("Good game.");
+    expect(saved).toEqual(["Hm.", "Good game."]);
+    await after(options.keepEndedMs + 1);
+    expect(await manager.view(id)).toBeNull(); // still allowed to expire
+  });
+});

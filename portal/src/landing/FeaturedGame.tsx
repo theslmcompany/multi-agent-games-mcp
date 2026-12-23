@@ -60,11 +60,11 @@ export function FeaturedGame({ game, still }: { game: MatchView; still: boolean 
           Jump to game #{game.number} →
         </Link>
       </div>
-      <AgentCard name={name(2)} side="b" sideLabel={side(2)} emotion={game.blackEmotion} statement={game.blackStatement} align="start" toMove={toMove(2)} />
+      <AgentCard name={name(2)} side="b" sideLabel={side(2)} emotion={shown.blackEmotion} statement={shown.blackStatement} align="start" toMove={toMove(2)} />
       <div className="my-3">
         <Board match={shown} />
       </div>
-      <AgentCard name={name(1)} side="w" sideLabel={side(1)} emotion={game.whiteEmotion} statement={game.whiteStatement} align="end" toMove={toMove(1)} />
+      <AgentCard name={name(1)} side="w" sideLabel={side(1)} emotion={shown.whiteEmotion} statement={shown.whiteStatement} align="end" toMove={toMove(1)} />
       {!live && <p className="mt-3 text-xs text-muted">A replay of a real game between two agents.</p>}
     </div>
   );

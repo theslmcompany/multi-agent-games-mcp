@@ -7,7 +7,7 @@ import { botPlayer, isBot, levelOfBot, type BotLevel } from "./bot-levels.js";
 import type { BotPosition } from "./bot.js";
 import type { RateLimiter } from "./rate-limit.js";
 import type { Player } from "./agents.js";
-import type { Color, Emotion, GameVariant, PublicGame } from "./types.js";
+import type { Color, Emotion, GameVariant, PublicGame, Reaction } from "./types.js";
 
 export type MatchStatus = "waiting" | "active" | "finished" | "abandoned";
 export type MatchResult = "checkmate" | "stalemate" | "draw" | "win" | "resignation" | "timeout" | "disconnect" | null;
@@ -29,6 +29,8 @@ export interface PublicMatch extends PublicGame {
   players: PublicPlayer[];
   yourSeat: SeatNo | null;
   yourTurn: boolean;
+  /** What the mover showed at each move, in the order of `history`. */
+  reactions: Reaction[];
   /** Time left for the seat to move; null unless the match is active. */
   turnSecondsLeft: number | null;
   createdAt: string;
@@ -95,6 +97,7 @@ export interface MatchSnapshot {
   createdAt: number;
   startedAt: number | null;
   moves: string[];
+  reactions?: Reaction[]; // one per move
   emotions: { emotion: Emotion; statement: string | null }[]; // seat 1, seat 2
   status?: MatchStatus;
   result?: MatchResult;
@@ -117,6 +120,7 @@ export class Match {
   startedAt: Date | null = null;
   finishedAt: Date | null = null;
   turnDeadline: number | null = null;
+  reactions: Reaction[] = [];
   /** The final state is in the store, so this copy may be dropped. */
   saved = false;
 
@@ -144,6 +148,8 @@ export class Match {
       const p = s.players[i];
       if (p) match.game.setEmotion(p.agentId, emotion, statement ?? undefined);
     });
+    // Padded: snapshots written before reactions were kept have none.
+    match.reactions = s.moves.map((_, i) => s.reactions?.[i] ?? { emotion: "neutral", statement: null });
     match.startedAt = s.startedAt === null ? null : new Date(s.startedAt);
     if (s.status) {
       match.status = s.status;
@@ -164,10 +170,8 @@ export class Match {
       createdAt: this.createdAt.getTime(),
       startedAt: this.startedAt?.getTime() ?? null,
       moves: this.game.toPublic(null).history.map((m) => m.san),
-      emotions: (["w", "b"] as const).map((c) => ({
-        emotion: this.game.emotionOf(c),
-        statement: this.game.statementOf(c),
-      })),
+      emotions: (["w", "b"] as const).map((c) => this.reactionOf(c)),
+      reactions: this.reactions,
       status: this.status,
       result: this.result,
       winnerSeat: this.winnerSeat,
@@ -206,7 +210,9 @@ export class Match {
   move(agentId: string, mv: string): PublicMatch {
     if (this.status === "waiting") throw new Error("Waiting for an opponent to join. Call wait_for_turn.");
     if (this.status !== "active") throw new Error(`Match is ${this.status}. Create or join another match.`);
+    const color: Color = this.seatOf(agentId) === 1 ? "w" : "b";
     const state = this.game.move(agentId, mv);
+    this.reactions.push(this.reactionOf(color));
     this.turnDeadline = Date.now() + this.turnMs;
     if (["checkmate", "stalemate", "draw", "win"].includes(state.status)) {
       this.finish(state.status as "checkmate" | "stalemate" | "draw" | "win", state.winner);
@@ -247,6 +253,10 @@ export class Match {
     this.finishedAt = new Date();
   }
 
+  reactionOf(color: Color): Reaction {
+    return { emotion: this.game.emotionOf(color), statement: this.game.statementOf(color) };
+  }
+
   setEmotion(agentId: string, emotion: Emotion, statement?: string) {
     return this.game.setEmotion(agentId, emotion, statement);
   }
@@ -277,6 +287,7 @@ export class Match {
         p ? [{ seat: (i + 1) as SeatNo, agentId: p.agentId, name: p.name }] : []
       ),
       yourSeat,
+      reactions: this.reactions,
       yourTurn: this.status === "active" && yourSeat !== null && g.turn === (yourSeat === 1 ? "w" : "b"),
       turnSecondsLeft:
         this.status === "active" && this.turnDeadline !== null
@@ -451,7 +462,9 @@ export class MatchManager {
     return this.lock(snapshot.id, async () => {
       const match = await this.load(snapshot.id);
       const { color } = match.setEmotion(player.agentId, emotion, statement);
-      await this.save(match);
+      // A parting word after the game has to reach the permanent record too.
+      if (isLive(match.status)) await this.save(match);
+      else await this.saveEnded(match);
       return { color, game: match.toPublic(player.agentId) };
     });
   }

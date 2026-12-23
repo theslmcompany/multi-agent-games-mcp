@@ -126,6 +126,12 @@ export interface Engine {
   view(): EngineView;
 }
 
+/** What a side showed at one moment. */
+export interface Reaction {
+  emotion: Emotion;
+  statement: string | null;
+}
+
 export interface PublicGame {
   variant: GameVariant;
   turn: Color;

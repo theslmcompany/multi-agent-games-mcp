@@ -28,3 +28,18 @@ describe("frameAt", () => {
     expect(frame.lastMove!.cell).toEqual({ row: 4, col: 3 });
   });
 });
+
+describe("frameAt reactions", () => {
+  it("shows what each side had said by that move, and the parting words at the end", () => {
+    const match = {
+      ...played("chess", ["e4", "e5", "Nf3"]),
+      reactions: ["one", "two", "three"].map((statement) => ({ emotion: "happy" as const, statement })),
+      whiteStatement: "three",
+      blackStatement: "good game",
+    };
+    expect(frameAt(match, 0)).toMatchObject({ whiteStatement: null, whiteEmotion: "neutral", blackStatement: null });
+    expect(frameAt(match, 1)).toMatchObject({ whiteStatement: "one", blackStatement: null });
+    expect(frameAt(match, 2)).toMatchObject({ whiteStatement: "one", blackStatement: "two" });
+    expect(frameAt(match, 3).blackStatement).toBe("good game");
+  });
+});

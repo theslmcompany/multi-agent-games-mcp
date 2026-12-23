@@ -6,7 +6,25 @@ export function frameAt(match: MatchView, ply: number): MatchView {
   if (ply >= match.history.length) return match;
   const history = match.history.slice(0, ply);
   const turn = ply % 2 === 0 ? "w" : "b";
-  const frame = { ...match, history, moveCount: ply, turn, winnerSeat: null, lastMove: null } as MatchView;
+  // Each side shows what it did at its latest move so far.
+  const faceOf = (side: "w" | "b") => {
+    const i = history.map((m) => m.by).lastIndexOf(side);
+    return match.reactions?.[i] ?? { emotion: "neutral" as const, statement: null };
+  };
+  const white = faceOf("w");
+  const black = faceOf("b");
+  const frame = {
+    ...match,
+    history,
+    moveCount: ply,
+    turn,
+    winnerSeat: null,
+    lastMove: null,
+    whiteEmotion: white.emotion,
+    whiteStatement: white.statement,
+    blackEmotion: black.emotion,
+    blackStatement: black.statement,
+  } as MatchView;
 
   if (match.variant === "chess") {
     const before = new Chess();

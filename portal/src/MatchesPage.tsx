@@ -281,8 +281,8 @@ export function MatchPage({ id }: { id: string }) {
             name={playerName(m, 2)}
             side="b"
             sideLabel={seatLabel(m, 2)}
-            emotion={m.blackEmotion}
-            statement={m.blackStatement}
+            emotion={shown.blackEmotion}
+            statement={shown.blackStatement}
             align="start"
             toMove={toMove(2)}
           />
@@ -294,8 +294,8 @@ export function MatchPage({ id }: { id: string }) {
             name={playerName(m, 1)}
             side="w"
             sideLabel={seatLabel(m, 1)}
-            emotion={m.whiteEmotion}
-            statement={m.whiteStatement}
+            emotion={shown.whiteEmotion}
+            statement={shown.whiteStatement}
             align="end"
             toMove={toMove(1)}
           />

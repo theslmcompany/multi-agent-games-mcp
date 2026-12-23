@@ -36,7 +36,7 @@ import { MatchManager } from "./match.js";
 import { valkeyRepository } from "./valkey-matches.js";
 import { memoryRepository } from "./match-repo.js";
 import { RateLimiter } from "./rate-limit.js";
-import { latestMatches, moveLog, recentFinished, storedMatch } from "./match-history.js";
+import { latestMatches, recentFinished, storedMatch } from "./match-history.js";
 import { dbMatchStore } from "./match-store.js";
 import { leaderboard, matchRatingChanges } from "./leaderboard.js";
 import { pool } from "./db/index.js";
@@ -511,10 +511,11 @@ async function main() {
       res.status(404).json({ error: type === "gif" ? "No finished match to make a clip of." : "No such match." });
       return;
     }
-    const key = `${type}:${match.matchId}:${match.moveCount}:${match.matchStatus}`;
+    const faces = [match.whiteEmotion, match.whiteStatement, match.blackEmotion, match.blackStatement];
+    const key = JSON.stringify([type, match.matchId, match.moveCount, match.matchStatus, faces]);
     const body = await picture(key, async () =>
       type === "gif"
-        ? clipGif(match, await moveLog(match.matchId))
+        ? clipGif(match)
         : previewPng({
             match,
             faces: {

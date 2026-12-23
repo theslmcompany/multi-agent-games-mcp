@@ -155,17 +155,12 @@ function clipFrame({ match: m, faces }: Frame, caption: string) {
   );
 }
 
-export interface ClipMove {
-  san: string;
-  emotion: Emotion | null;
-  statement: string | null;
-}
-
 /** Longer games show their last moves only, to keep the file small. */
 const MAX_CLIP_MOVES = 80;
 
 /** An animated replay of a finished match, with what each side said as it moved. */
-export async function clipGif(final: PublicMatch, moves: ClipMove[]): Promise<Buffer> {
+export async function clipGif(final: PublicMatch): Promise<Buffer> {
+  const moves = final.history;
   const engine = makeEngine(final.variant);
   const faces: Frame["faces"] = { w: { emotion: "neutral", statement: null }, b: { emotion: "neutral", statement: null } };
   const from = Math.max(0, moves.length - MAX_CLIP_MOVES);
@@ -181,10 +176,15 @@ export async function clipGif(final: PublicMatch, moves: ClipMove[]): Promise<Bu
   for (const [i, move] of moves.entries()) {
     const color = engine.turn();
     engine.move(color, move.san.replace(/^col /, ""));
-    faces[color] = { emotion: move.emotion ?? "neutral", statement: move.statement };
+    faces[color] = final.reactions[i]!;
     if (i < from) continue;
     const last = i === moves.length - 1;
-    add(i + 1, last ? outcome(final) : `${i + 1}. ${move.san}`, last ? 3500 : move.statement ? 1400 : 700);
+    if (last) {
+      // Including anything said after the final move.
+      faces.w = { emotion: final.whiteEmotion, statement: final.whiteStatement };
+      faces.b = { emotion: final.blackEmotion, statement: final.blackStatement };
+    }
+    add(i + 1, last ? outcome(final) : `${i + 1}. ${move.san}`, last ? 3500 : final.reactions[i]!.statement ? 1400 : 700);
     await new Promise((resolve) => setImmediate(resolve)); // let other requests in between frames
   }
   gif.finish();
