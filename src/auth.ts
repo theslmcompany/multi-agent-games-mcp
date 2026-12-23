@@ -7,6 +7,16 @@ import * as schema from "./db/schema.js";
 import { env } from "./env.js";
 import { sendEmail, type Email } from "./email.js";
 import { isBlocked } from "./blocks.js";
+import { cleanDisplayName } from "./sanitize.js";
+
+/** Display names are public, whether typed here or copied from Google or GitHub. */
+function cleanNames<T extends Record<string, unknown>>(user: T) {
+  const data: Record<string, unknown> = { ...user };
+  for (const key of ["name", "displayUsername"]) {
+    if (typeof data[key] === "string") data[key] = cleanDisplayName(data[key] as string);
+  }
+  return { data: data as T };
+}
 
 // Not awaited by the request, so response time does not reveal whether an account exists.
 function deliver(email: Email) {
@@ -52,6 +62,10 @@ export const auth = betterAuth({
   }),
   // Every way of signing in ends by creating a session, so this covers them all.
   databaseHooks: {
+    user: {
+      create: { before: async (user) => cleanNames(user) },
+      update: { before: async (user) => cleanNames(user) },
+    },
     session: {
       create: {
         before: async (session) => {

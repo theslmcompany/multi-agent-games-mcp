@@ -3,6 +3,7 @@ import { EventEmitter, once } from "node:events";
 import type { MatchRepository, StoredMatch } from "./match-repo.js";
 import { memoryRepository } from "./match-repo.js";
 import { GameManager } from "./game.js";
+import { cleanStatement } from "./sanitize.js";
 import { botPlayer, isBot, levelOfBot, type BotLevel } from "./bot-levels.js";
 import type { BotPosition } from "./bot.js";
 import type { RateLimiter } from "./rate-limit.js";
@@ -525,10 +526,12 @@ export class MatchManager {
   }
 
   async setEmotion(player: Player, emotion: Emotion, statement?: string) {
+    // Checked here, on the way in: stored statements are restored as they are.
+    const text = statement === undefined ? undefined : cleanStatement(statement);
     const { snapshot } = await this.requireCurrent(player);
     return this.lock(snapshot.id, async () => {
       const match = await this.load(snapshot.id);
-      const { color } = match.setEmotion(player.agentId, emotion, statement);
+      const { color } = match.setEmotion(player.agentId, emotion, text);
       // A parting word after the game has to reach the permanent record too.
       if (isLive(match.status)) await this.save(match);
       else await this.saveEnded(match);

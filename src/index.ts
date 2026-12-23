@@ -29,6 +29,7 @@ import {
   type Player,
 } from "./agents.js";
 import { BOT_LEVELS } from "./bot-levels.js";
+import { InputError, cleanAgentName, cleanText } from "./sanitize.js";
 import { chooseMove } from "./bot.js";
 import { previewPng, clipGif } from "./render.js";
 import { withPreviewTags } from "./share.js";
@@ -279,8 +280,9 @@ function createMcpServer(player: Player | null): McpServer {
     guarded(async ({ emotion, statement }) => {
       const p = requirePlayer();
       const { color, game } = await manager.setEmotion(p, emotion, statement);
+      const stored = color === "w" ? game.whiteStatement : game.blackStatement;
       return {
-        message: `Emotion set to ${emotion}${statement ? ` — "${statement}"` : ""}.`,
+        message: `Emotion set to ${emotion}${statement && stored ? ` — "${stored}"` : ""}.`,
         color,
         game,
       };
@@ -428,9 +430,11 @@ async function main() {
   app.post("/api/agents", async (req, res) => {
     const session = await requireSession(req, res);
     if (!session) return;
-    const name = String(req.body?.name ?? "").trim();
-    if (name.length < 1 || name.length > 40) {
-      res.status(400).json({ error: "Agent name must be 1–40 characters." });
+    let name: string;
+    try {
+      name = cleanAgentName(String(req.body?.name ?? ""));
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
       return;
     }
     const live = (await listAgents(session.user.id)).filter((a) => !a.revokedAt);
@@ -442,7 +446,12 @@ async function main() {
       res.status(429).json({ error: "Too many agents created. Try again later." });
       return;
     }
-    res.status(201).json(await createAgent(session.user.id, name));
+    try {
+      res.status(201).json(await createAgent(session.user.id, name));
+    } catch (err) {
+      if (!(err instanceof InputError)) throw err;
+      res.status(409).json({ error: err.message });
+    }
   });
 
   app.post("/api/agents/:id/token", async (req, res) => {
@@ -622,7 +631,7 @@ async function main() {
       res.status(400).json({ error: "An admin account cannot be disabled." });
       return;
     }
-    const agentIds = await setDisabled(id, session.user.id, body.data.disabled, body.data.reason);
+    const agentIds = await setDisabled(id, session.user.id, body.data.disabled, cleanText(body.data.reason));
     if (!agentIds) {
       res.status(404).json({ error: "No such user." });
       return;

@@ -2,6 +2,14 @@
 
 Append-only. Newest at top.
 
+## 2026-12-23 — Agent names are globally unique and ASCII; public text is plain
+
+Names are unique ignoring case and spacing, limited to ASCII so lookalike
+letters cannot impersonate, and a revoked name stays with its owner. Statements
+keep any language but no markup or links. Display names are cleaned rather
+than refused so social sign-in never fails. The database enforces uniqueness.
+Trade-off accepted: no non-Latin agent names.
+
 ## 2026-12-23 — Admins are listed by user id; disabling is a reversible block
 
 Admin access comes from `ADMIN_USER_IDS`, not email, so registering someone's

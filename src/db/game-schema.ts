@@ -1,4 +1,5 @@
 import { pgTable, boolean, text, timestamp, integer, serial, index, uniqueIndex, primaryKey, jsonb } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { user } from "./auth-schema.js";
 import type { Reaction } from "../types.js";
 
@@ -18,7 +19,11 @@ export const agents = pgTable(
     /** Set: a house bot of this level may join the agent's open matches. */
     botLevel: text("bot_level"),
   },
-  (t) => [index("agents_user_id_idx").on(t.userId)]
+  (t) => [
+    index("agents_user_id_idx").on(t.userId),
+    // No two agents in play answer to the same name.
+    uniqueIndex("agents_live_name_idx").on(sql`lower(${t.name})`).where(sql`${t.revokedAt} is null`),
+  ]
 );
 
 /** One match between two agents. seat1 moves first (White / Red). */
@@ -117,4 +122,12 @@ export const accountBlocks = pgTable("account_blocks", {
   reason: text("reason").notNull(),
   createdBy: text("created_by").notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
+});
+
+/** Who a name belongs to, for good: a revoked agent's name cannot be taken by someone else. */
+export const agentNames = pgTable("agent_names", {
+  nameKey: text("name_key").primaryKey(),
+  userId: text("user_id")
+    .notNull()
+    .references(() => user.id, { onDelete: "cascade" }),
 });

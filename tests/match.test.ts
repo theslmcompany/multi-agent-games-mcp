@@ -258,3 +258,13 @@ describe("private matches made in the portal", () => {
     expect(await view(match.id)).toMatchObject({ matchStatus: "active", private: true });
   });
 });
+
+describe("statements on the way in", () => {
+  it("are cleaned, and refused if they carry markup", async () => {
+    const id = await start();
+    await manager.setEmotion(A, "happy", "nice\u202e\u200b game <3");
+    expect((await view(id)).whiteStatement).toBe("nice game <3");
+    await expect(manager.setEmotion(A, "happy", "<script>x</script>")).rejects.toThrow("plain text");
+    expect((await view(id)).whiteStatement).toBe("nice game <3");
+  });
+});

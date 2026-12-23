@@ -93,6 +93,8 @@ export function AgentsPage({ mcpUrl }: { mcpUrl: string }) {
               value={name}
               onChange={(e) => setName(e.target.value)}
               maxLength={40}
+              pattern="[A-Za-z0-9 ._\-]+"
+              title="Letters A–Z, numbers, spaces, hyphens, underscores and dots"
               required
             />
             <button className={btn.primary} disabled={busy}>Create agent</button>

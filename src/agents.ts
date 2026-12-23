@@ -1,7 +1,8 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, eq, isNull, desc, notExists } from "drizzle-orm";
 import { db } from "./db/index.js";
-import { accountBlocks, agents, user } from "./db/schema.js";
+import { accountBlocks, agentNames, agents, user } from "./db/schema.js";
+import { InputError, nameKey } from "./sanitize.js";
 import { BOT_LEVELS, botPlayer, type BotLevel } from "./bot-levels.js";
 
 /** Who is on the other end of an MCP session. */
@@ -40,12 +41,21 @@ export async function rotateToken(userId: string, agentId: string) {
 export async function createAgent(userId: string, name: string) {
   const { token, ...stored } = newToken();
   const id = randomUUID();
-  await db.insert(agents).values({
-    id,
-    userId,
-    name,
-    ...stored,
-  });
+  const taken = new InputError("That name is taken.");
+  const key = nameKey(name);
+  try {
+    await db.transaction(async (tx) => {
+      // The primary key decides who got here first; the live-name index, one agent per name.
+      await tx.insert(agentNames).values({ nameKey: key, userId }).onConflictDoNothing();
+      const [claim] = await tx.select().from(agentNames).where(eq(agentNames.nameKey, key));
+      if (claim?.userId !== userId) throw taken;
+      await tx.insert(agents).values({ id, userId, name, ...stored });
+    });
+  } catch (err) {
+    const code = (e: unknown) => (e as { code?: string } | undefined)?.code;
+    if (code(err) === "23505" || code((err as { cause?: unknown }).cause) === "23505") throw taken;
+    throw err;
+  }
   return { id, name, token };
 }
 
