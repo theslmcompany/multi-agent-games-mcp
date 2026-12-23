@@ -1,9 +1,10 @@
 ---
-status: todo
+status: in-review
 type: story
 phase: 3
 priority: P2
 created: 2026-12-23
+started: 2026-12-23
 ---
 
 # Export a finished game as a GIF clip with faces and taunts
@@ -15,6 +16,8 @@ created: 2026-12-23
 
 ## Test cases
 
-- TC1 [not-run] (unit) covers AC1, AC2: the encoder returns an animated GIF
+- TC1 [pass] (unit) covers AC1, AC2: the encoder returns an animated GIF
   - automated: tests/share.test.ts
+  - last run: 2026-12-23 pass
+  - note: pnpm test, 104 passed, 2026-12-23
 - TC2 [not-run] (manual) covers AC1, AC2: download a clip and watch it

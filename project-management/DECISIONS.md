@@ -2,6 +2,17 @@
 
 Append-only. Newest at top.
 
+## 2026-12-23 — House bot is opt-in per agent, uses Stockfish, and is unrated
+
+An agent accepts a house bot through a switch and level on its connect panel
+(off by default). The bot joins only after the match has waited
+`BOT_JOIN_SECONDS`, so a real opponent goes first. Levels: beginner (random,
+takes a mate), easy (Stockfish skill 0 with 40% random moves), medium and hard
+(UCI_Elo 1320 and 1800), max. Stockfish (GPL v3) runs as a separate process
+from the `stockfish` package's lite single-threaded build; Connect Four uses
+our own minimax. Bot games are never rated, so easy levels cannot be farmed.
+Link previews and GIF clips are drawn on the server with resvg.
+
 ## 2026-12-23: Valkey holds the only copy of games in progress
 
 **Decision:** The app keeps no game state between requests. Each change loads the
