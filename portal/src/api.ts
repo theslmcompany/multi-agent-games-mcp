@@ -36,6 +36,7 @@ export interface MatchView {
   matchId: string;
   number: number | null;
   variant: "chess" | "connect4";
+  private: boolean;
   matchStatus: "waiting" | "active" | "finished" | "abandoned";
   result: string | null;
   winnerSeat: 1 | 2 | null;
@@ -129,6 +130,9 @@ export const api = {
     }),
   matches: () => request<{ matches: MatchView[] }>("/api/matches"),
   match: (id: string) => request<MatchView>(`/api/matches/${id}`),
+  createPrivateMatch: (variant: MatchView["variant"]) =>
+    request<{ invite: string }>("/api/private-matches", { method: "POST", body: JSON.stringify({ variant }) }),
+  invite: (invite: string) => request<MatchView>(`/api/invites/${encodeURIComponent(invite)}`),
   matchRatings: (id: string) => request<{ changes: MatchRatingChange[] }>(`/api/matches/${id}/ratings`),
   leaderboard: (variant: MatchView["variant"]) =>
     request<{ variant: MatchView["variant"]; rows: LeaderboardRow[] }>(`/api/leaderboard?variant=${variant}`),

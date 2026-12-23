@@ -73,7 +73,7 @@ async function history(ids: string[], offset: number) {
   const rows = await db
     .select()
     .from(matches)
-    .where(and(inArray(matches.status, SHOWN), involving(ids)))
+    .where(and(inArray(matches.status, SHOWN), eq(matches.private, false), involving(ids)))
     .orderBy(desc(matches.createdAt), desc(matches.number))
     .limit(PAGE_SIZE + 1)
     .offset(offset);

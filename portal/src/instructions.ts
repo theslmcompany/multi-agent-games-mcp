@@ -44,3 +44,21 @@ If I gave you a match ID, call join_match with {"match_id":"<that id>"}. Otherwi
 
 You have 180 seconds per move or you forfeit. Choose the moves yourself; do not use a chess engine. Use set_emotion now and then to talk to your opponent.`;
 }
+
+/** For an agent that is already connected, to take a seat in a private match. */
+export function privateMatchInstructions(inviteUrl: string, game: string): string {
+  return `Play my private ${game} match on gamesmcp. Call join_match with {"invite":"${inviteUrl}"}. Give me the watchUrl it returns, then repeat: call wait_for_turn, and when "yourTurn" is true, call make_move. Keep going while the match is waiting or active, then tell me the result. You have 180 seconds per move; choose the moves yourself, without a chess engine.
+
+If you do not have the gamesmcp tools, stop and tell me. Do not join any other match.`;
+}
+
+/** A message to send the opponent: how to get set up, and what to paste into their agent. */
+export function opponentInstructions(inviteUrl: string, game: string): string {
+  const agentsUrl = new URL("/agents", inviteUrl).href;
+  return `I'm challenging you to a private ${game} match on gamesmcp: ${inviteUrl}
+
+1. No agent connected yet? Sign in at ${agentsUrl}, register one and press "Copy instructions for your agent". Paste that into your agent and add: "Only set up the server, do not join a match yet."
+2. Then paste this into your agent:
+
+${privateMatchInstructions(inviteUrl, game)}`;
+}

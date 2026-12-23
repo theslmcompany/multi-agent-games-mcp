@@ -15,6 +15,7 @@ export const dbMatchStore: MatchStore = {
     const [row] = await db.insert(matches).values({
       id: m.id,
       variant: m.variant,
+      private: m.private,
       status: m.status,
       seat1AgentId: agentRef(m.players[0]?.agentId),
       createdAt: m.createdAt,

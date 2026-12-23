@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, integer, serial, index, uniqueIndex, primaryKey, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, boolean, text, timestamp, integer, serial, index, uniqueIndex, primaryKey, jsonb } from "drizzle-orm/pg-core";
 import { user } from "./auth-schema.js";
 import type { Reaction } from "../types.js";
 
@@ -36,6 +36,8 @@ export const matches = pgTable(
     winnerSeat: integer("winner_seat"), // 1 | 2 | null
     /** Each seat's face and words when the match ended, or said afterwards. */
     faces: jsonb("faces").$type<[Reaction, Reaction]>(),
+    /** Unlisted: left out of public match lists and profiles. */
+    private: boolean("private").default(false).notNull(),
     moveCount: integer("move_count").default(0).notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     startedAt: timestamp("started_at"),

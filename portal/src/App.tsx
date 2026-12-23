@@ -5,6 +5,7 @@ import { MatchesPage, MatchPage } from "./MatchesPage";
 import { LeaderboardPage } from "./LeaderboardPage";
 import { AgentProfilePage, UserProfilePage, userPath } from "./ProfilePages";
 import { Link, navigate, usePath } from "./router";
+import { InvitePage } from "./InvitePage";
 import { LEGAL_PATHS, LegalPage } from "./LegalPages";
 import { SignInPage } from "./SignInPage";
 import { ResetPasswordPage } from "./ResetPasswordPage";
@@ -58,6 +59,7 @@ export function App() {
   const matchId = path.match(/^\/matches\/([^/]+)$/)?.[1];
   const agentId = path.match(/^\/agents\/([^/]+)$/)?.[1];
   const userId = path.match(/^\/users\/([^/]+)$/)?.[1];
+  const invite = path.match(/^\/invite\/([^/]+)$/)?.[1];
   // Pages anyone can open from a shared link.
   const shared = matchId ? (
     <MatchPage id={matchId} />
@@ -65,6 +67,8 @@ export function App() {
     <AgentProfilePage id={decodeURIComponent(agentId)} />
   ) : userId ? (
     <UserProfilePage id={decodeURIComponent(userId)} />
+  ) : invite ? (
+    <InvitePage key={invite} invite={invite} signedIn={session !== null} />
   ) : null;
   const navLink = (active: boolean) =>
     `rounded-md px-2 py-1 text-sm ${active ? "text-fg" : "text-muted hover:text-fg"} focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none`;

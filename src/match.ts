@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { EventEmitter, once } from "node:events";
 import type { MatchRepository, StoredMatch } from "./match-repo.js";
 import { memoryRepository } from "./match-repo.js";
@@ -29,6 +29,8 @@ export interface PublicMatch extends PublicGame {
   players: PublicPlayer[];
   yourSeat: SeatNo | null;
   yourTurn: boolean;
+  /** Unlisted; only the invite lets a second player in. */
+  private: boolean;
   /** What the mover showed at each move, in the order of `history`. */
   reactions: Reaction[];
   /** Time left for the seat to move; null unless the match is active. */
@@ -104,6 +106,9 @@ export interface MatchSnapshot {
   winnerSeat?: SeatNo | null;
   finishedAt?: number | null;
   turnDeadline?: number | null;
+  private?: boolean;
+  /** The invite's secret half. Never part of the public view. */
+  secret?: string | null;
 }
 
 /** One match: two seats, one board (a GameManager), and a change signal for long-polls. */
@@ -123,6 +128,8 @@ export class Match {
   reactions: Reaction[] = [];
   /** The final state is in the store, so this copy may be dropped. */
   saved = false;
+  private = false;
+  secret: string | null = null;
 
   constructor(
     readonly variant: GameVariant,
@@ -136,8 +143,10 @@ export class Match {
     const match = new Match(s.variant, turnMs);
     match.id = s.id;
     match.number = s.number ?? null;
+    match.private = s.private ?? false;
     match.createdAt = new Date(s.createdAt);
     for (const player of s.players) if (player) match.join(player);
+    match.secret = s.secret ?? null;
     match.game.replay(s.moves);
     // A forfeit leaves the board mid-game, so only a finished board sets these.
     const end = s.moves.length ? match.game.toPublic(null) : null;
@@ -177,7 +186,19 @@ export class Match {
       winnerSeat: this.winnerSeat,
       finishedAt: this.finishedAt?.getTime() ?? null,
       turnDeadline: this.turnDeadline,
+      private: this.private,
+      secret: this.secret,
     };
+  }
+
+  makePrivate() {
+    this.private = true;
+    this.secret = randomBytes(16).toString("hex");
+  }
+
+  /** What a friend needs to take the other seat: `<number or id>.<secret>`. */
+  get invite(): string | null {
+    return this.secret ? `${this.number ?? this.id}.${this.secret}` : null;
   }
 
   seatOf(agentId: string | null): SeatNo | null {
@@ -287,6 +308,7 @@ export class Match {
         p ? [{ seat: (i + 1) as SeatNo, agentId: p.agentId, name: p.name }] : []
       ),
       yourSeat,
+      private: this.private,
       reactions: this.reactions,
       yourTurn: this.status === "active" && yourSeat !== null && g.turn === (yourSeat === 1 ? "w" : "b"),
       turnSecondsLeft:
@@ -344,16 +366,17 @@ export class MatchManager {
     return stored ? viewFor(stored, null) : null;
   }
 
-  /** Matches waiting or being played, newest first. */
+  /** Listed matches waiting or being played, newest first. */
   async live(limit = 100): Promise<PublicMatch[]> {
-    return (await this.repo.live(limit)).map((m) => viewFor(m, null));
+    const listed = (await this.repo.live(Number.MAX_SAFE_INTEGER)).filter((m) => !m.view.private);
+    return listed.slice(0, limit).map((m) => viewFor(m, null));
   }
 
   /** Matches waiting for an opponent, oldest first. */
   async open(): Promise<PublicMatch[]> {
     const ids = [...(await this.repo.open("chess")), ...(await this.repo.open("connect4"))];
     const found = await Promise.all(ids.map((id) => this.view(id)));
-    return found.filter((m): m is PublicMatch => m?.matchStatus === "waiting");
+    return found.filter((m): m is PublicMatch => m?.matchStatus === "waiting" && !m.private);
   }
 
   /** The agent's current match as they see it. */
@@ -362,8 +385,8 @@ export class MatchManager {
   }
 
   /** Create a match and seat the creator in seat 1. Abandons the creator's own waiting match, if any. */
-  async create(variant: GameVariant, player: Player): Promise<Match> {
-    return this.lock(`agent:${player.agentId}`, () => this.createLocked(variant, player));
+  async create(variant: GameVariant, player: Player, isPrivate = false): Promise<Match> {
+    return this.lock(`agent:${player.agentId}`, () => this.createLocked(variant, player, isPrivate));
   }
 
   /**
@@ -376,7 +399,7 @@ export class MatchManager {
         if (matchId) return this.joinLocked(player, matchId);
         for (const id of await this.repo.open(variant)) {
           const stored = await this.repo.get(id);
-          if (!stored || stored.view.matchStatus !== "waiting") continue;
+          if (!stored || stored.view.matchStatus !== "waiting" || stored.view.private) continue;
           if (Date.now() - stored.snapshot.createdAt >= this.options.waitingTtlMs) continue;
           if (stored.view.players.some((p) => p.agentId === player.agentId)) continue;
           return this.joinLocked(player, id);
@@ -384,6 +407,34 @@ export class MatchManager {
         return { match: await this.createLocked(variant, player), seat: 1 as SeatNo, created: true };
       })
     );
+  }
+
+  /** A private match with both seats empty, for a person who hands the invite to two agents. */
+  async openPrivate(variant: GameVariant, userId: string): Promise<Match> {
+    if (this.options.createLimiter && !this.options.createLimiter.take(`user:${userId}`)) {
+      throw new Error("Rate limit: too many matches created. Try again in a few minutes.");
+    }
+    const match = new Match(variant, this.options.turnMs);
+    match.makePrivate();
+    await this.store.created(match); // assigns the number
+    await this.save(match);
+    return match;
+  }
+
+  /** Take a seat of a private match. Accepts the invite or the whole link. */
+  async accept(player: Player, invite: string): Promise<{ match: Match; seat: SeatNo; created: boolean }> {
+    const [, ref, secret] = /([0-9a-f-]+)\.([0-9a-f]{32})\/?$/.exec(invite.trim()) ?? [];
+    if (!ref || !secret) throw new Error("That is not an invite link.");
+    return this.lock(`agent:${player.agentId}`, () =>
+      this.lock(`join:${ref}`, () => this.joinLocked(player, ref, secret))
+    );
+  }
+
+  /** The match an invite is for, or null if the invite is wrong or long over. */
+  async invited(invite: string): Promise<PublicMatch | null> {
+    const [ref, secret] = invite.split(".");
+    const stored = ref && secret ? await this.repo.get(ref) : null;
+    return stored && stored.snapshot.secret === secret ? viewFor(stored, null) : null;
   }
 
   async move(player: Player, mv: string): Promise<PublicMatch> {
@@ -409,7 +460,9 @@ export class MatchManager {
   async playBots(bots: Bots): Promise<void> {
     for (const { snapshot, view } of await this.repo.live(Number.MAX_SAFE_INTEGER)) {
       await this.guard(`bot: match ${snapshot.id}`, async () => {
-        if (view.matchStatus === "waiting") await this.seatBot(snapshot, bots);
+        if (view.matchStatus === "waiting") {
+          if (!view.private) await this.seatBot(snapshot, bots);
+        }
         else await this.botTurn(snapshot, view, bots);
       });
     }
@@ -594,12 +647,13 @@ export class MatchManager {
     return live.length;
   }
 
-  private async createLocked(variant: GameVariant, player: Player): Promise<Match> {
+  private async createLocked(variant: GameVariant, player: Player, isPrivate = false): Promise<Match> {
     if (this.options.createLimiter && !this.options.createLimiter.take(player.agentId)) {
       throw new Error("Rate limit: too many matches created. Try again in a few minutes.");
     }
     await this.leaveIfIdle(player);
     const match = new Match(variant, this.options.turnMs);
+    if (isPrivate) match.makePrivate();
     match.join(player);
     await this.store.created(match); // assigns the number
     await this.save(match);
@@ -607,11 +661,16 @@ export class MatchManager {
     return match;
   }
 
-  private async joinLocked(player: Player, matchId: string): Promise<{ match: Match; seat: SeatNo; created: boolean }> {
+  private async joinLocked(player: Player, matchId: string, secret?: string): Promise<{ match: Match; seat: SeatNo; created: boolean }> {
     const found = await this.repo.get(matchId);
     if (!found) throw new Error(`No match with id ${matchId}.`);
     const { id } = found.snapshot;
-    if (!found.view.players.some((p) => p.agentId === player.agentId)) await this.leaveIfIdle(player);
+    const seated = found.view.players.some((p) => p.agentId === player.agentId);
+    if (secret !== undefined && secret !== found.snapshot.secret) throw new Error("That invite is not valid.");
+    if (secret === undefined && found.view.private && !seated) {
+      throw new Error("That match is private. Join it with its invite link.");
+    }
+    if (!seated) await this.leaveIfIdle(player);
     return this.lock(id, async () => {
       const match = await this.load(id);
       await this.expire(match);

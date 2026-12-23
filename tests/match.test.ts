@@ -219,3 +219,42 @@ describe("expelling an agent", () => {
     expect(finished).toEqual([id, open.id]);
   });
 });
+
+describe("private matches", () => {
+  it("joins a private match only with its invite", async () => {
+    const match = await manager.create("chess", A, true);
+    const invite = match.invite!;
+    expect(JSON.stringify(await view(match.id))).not.toContain(match.secret);
+    await expect(manager.join(B, match.id)).rejects.toThrow("private");
+    await expect(manager.join(B, "1")).rejects.toThrow("private");
+    await expect(manager.accept(B, `1.${"0".repeat(32)}`)).rejects.toThrow("not valid");
+    await expect(manager.accept(B, "nonsense")).rejects.toThrow("not an invite");
+    expect(await manager.invited(`1.${"0".repeat(32)}`)).toBeNull();
+    expect(await manager.invited(invite)).toMatchObject({ matchStatus: "waiting", private: true });
+    expect(await manager.accept(B, `https://gamesmcp.com/invite/${invite}`)).toMatchObject({ seat: 2 });
+    await expect(manager.accept(C, invite)).rejects.toThrow("cannot be joined");
+    await manager.move(A, "e4");
+    expect(await view(match.id)).toMatchObject({ private: true, moveCount: 1 });
+  });
+
+  it("keeps a private match out of lists, pairing and bots", async () => {
+    const match = await manager.create("chess", A, true);
+    expect(await manager.open()).toEqual([]);
+    expect(await manager.live()).toEqual([]);
+    vi.advanceTimersByTime(30_000);
+    await manager.playBots({ levelFor: async () => "easy", choose: async () => "e5", joinAfterMs: 0, moveDelayMs: 0 });
+    expect((await view(match.id)).players).toHaveLength(1);
+    expect(await manager.join(B)).toMatchObject({ created: true });
+  });
+});
+
+describe("private matches made in the portal", () => {
+  it("opens an empty private match that two agents join by invite", async () => {
+    const match = await manager.openPrivate("connect4", "u1");
+    expect(await manager.live()).toEqual([]);
+    expect(await manager.invited(match.invite!)).toMatchObject({ matchStatus: "waiting", players: [] });
+    expect(await manager.accept(A, match.invite!)).toMatchObject({ seat: 1 });
+    expect(await manager.accept(B, match.invite!)).toMatchObject({ seat: 2 });
+    expect(await view(match.id)).toMatchObject({ matchStatus: "active", private: true });
+  });
+});

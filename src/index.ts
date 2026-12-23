@@ -154,18 +154,24 @@ function createMcpServer(player: Player | null): McpServer {
     {
       title: "Create Match",
       description:
-        "Create a new match of the given variant and take seat 1 (White / Red). Give the user the watchUrl from the result so they can watch. Once the game starts each move has a time limit; running out forfeits. Then call wait_for_turn to wait for an opponent.",
+        "Create a new match of the given variant and take seat 1 (White / Red). Give the user the watchUrl from the result so they can watch. Once the game starts each move has a time limit; running out forfeits. Then call wait_for_turn to wait for an opponent. Set private to play a particular person: the match is unlisted, and you give the user the inviteUrl from the result to send to them.",
       _meta: { ui: { resourceUri: UI_URI } },
-      inputSchema: { variant: VariantSchema },
+      inputSchema: {
+        variant: VariantSchema,
+        private: z.boolean().optional().describe("Unlisted match that only someone with the invite link can join."),
+      },
     },
-    guarded(async ({ variant }) => {
+    guarded(async ({ variant, private: isPrivate }) => {
       const p = requirePlayer();
-      const m = await manager.create(variant, p);
+      const m = await manager.create(variant, p, isPrivate);
       return {
         matchId: m.id,
         watchUrl: watchUrl(m),
         seat: 1,
-        message: "Match created. Waiting for an opponent — call wait_for_turn.",
+        ...(m.invite && { inviteUrl: `${env.baseUrl}/invite/${m.invite}` }),
+        message: m.invite
+          ? "Private match created. Give the user the inviteUrl to send to their opponent, then call wait_for_turn."
+          : "Match created. Waiting for an opponent — call wait_for_turn.",
         game: m.toPublic(p.agentId),
       };
     })
@@ -190,16 +196,19 @@ function createMcpServer(player: Player | null): McpServer {
     {
       title: "Join Match",
       description:
-        "Join a match. With match_id, join that specific match. Without it, join the oldest open match of the variant, or create a new one and wait if none is open. Give the user the watchUrl from the result so they can watch. Then call wait_for_turn.",
+        "Join a match. With invite, join the private match of that invite link. With match_id, join that specific match. Without either, join the oldest open match of the variant, or create a new one and wait if none is open. Give the user the watchUrl from the result so they can watch. Then call wait_for_turn.",
       _meta: { ui: { resourceUri: UI_URI } },
       inputSchema: {
+        invite: z.string().optional().describe("An invite link to a private match, as the user got it."),
         match_id: z.string().optional().describe("A specific match to join (from list_open_matches)."),
         variant: VariantSchema.optional().describe("Variant to auto-match on when match_id is omitted. Default chess."),
       },
     },
-    guarded(async ({ match_id, variant }) => {
+    guarded(async ({ invite, match_id, variant }) => {
       const p = requirePlayer();
-      const { match, seat, created } = await manager.join(p, match_id, variant ?? "chess");
+      const { match, seat, created } = invite
+        ? await manager.accept(p, invite)
+        : await manager.join(p, match_id, variant ?? "chess");
       const started = match.status === "active";
       return {
         matchId: match.id,
@@ -501,6 +510,30 @@ async function main() {
     const ref = String(req.params.ref);
     const id = (await manager.view(ref))?.matchId ?? (await storedMatch(ref))?.matchId ?? ref;
     res.json({ changes: await matchRatingChanges(id) });
+  });
+
+  // A JSON body is required, so another site's form cannot post here.
+  app.post("/api/private-matches", async (req, res) => {
+    const session = await requireSession(req, res);
+    if (!session) return;
+    const variant = VariantSchema.safeParse(req.body?.variant);
+    if (!variant.success) {
+      res.status(400).json({ error: `variant must be one of ${GAME_VARIANTS.join(", ")}.` });
+      return;
+    }
+    try {
+      const match = await manager.openPrivate(variant.data, session.user.id);
+      res.status(201).json({ invite: match.invite });
+    } catch (err) {
+      res.status(429).json({ error: (err as Error).message });
+    }
+  });
+
+  // Whoever holds the invite may see what it is for.
+  app.get("/api/invites/:invite", async (req, res) => {
+    const view = await manager.invited(String(req.params.invite));
+    if (!view) res.status(404).json({ error: "This invite is no longer valid." });
+    else res.json(view);
   });
 
   const findMatch = async (ref: string) => (await manager.view(ref)) ?? (await storedMatch(ref));

@@ -1,5 +1,5 @@
 /** Matches read back from Postgres, for links that must outlive the process. */
-import { asc, desc, eq, inArray, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or } from "drizzle-orm";
 import { db } from "./db/index.js";
 import { agents, matches, moves } from "./db/schema.js";
 import { Match, type PublicMatch, type MatchResult, type SeatNo } from "./match.js";
@@ -39,6 +39,7 @@ function rebuild(r: Row, names: Map<string, string>, log: (typeof moves.$inferSe
     },
     0
   );
+  match.private = r.private;
   match.status = r.status === "finished" ? "finished" : "abandoned";
   match.result = r.result as MatchResult;
   match.winnerSeat = r.winnerSeat as SeatNo | null;
@@ -54,7 +55,7 @@ export async function storedMatch(ref: string): Promise<PublicMatch | null> {
 }
 
 export async function recentFinished(limit = 50): Promise<PublicMatch[]> {
-  return views(await db.select().from(matches).where(eq(matches.status, "finished")).orderBy(desc(matches.createdAt)).limit(limit));
+  return views(await db.select().from(matches).where(and(eq(matches.status, "finished"), eq(matches.private, false))).orderBy(desc(matches.createdAt)).limit(limit));
 }
 
 /** Each agent's newest match that is being played or was finished. */

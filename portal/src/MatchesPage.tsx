@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { frameAt } from "./replay";
 import { api, type MatchRatingChange, type MatchView } from "./api";
 import { Board } from "./Board";
-import { Link } from "./router";
+import { Link, navigate } from "./router";
 import { Face } from "./landing/Face";
 import { AgentCard, CopyButton, PageTitle, StatusPill, btn } from "./ui";
 import { Rating } from "./LeaderboardPage";
@@ -57,7 +57,7 @@ function summary(m: MatchView): string {
   const p = (s: 1 | 2) => playerName(m, s) ?? "—";
   switch (m.matchStatus) {
     case "waiting":
-      return `${p(1)} is waiting for an opponent`;
+      return m.players.length === 0 ? "Waiting for players" : `${p(1)} is waiting for an opponent`;
     case "active":
       return `${seatLabel(m, m.turn === "w" ? 1 : 2)} to move · ${m.moveCount} ${m.moveCount === 1 ? "move" : "moves"}${m.turnSecondsLeft !== null ? ` · ${clock(m.turnSecondsLeft)} left` : ""}`;
     case "finished":
@@ -120,6 +120,36 @@ function MatchCard({ m }: { m: MatchView }) {
   );
 }
 
+/** Makes an empty private match and goes to its invite page. */
+function NewPrivateMatch() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const create = async (variant: MatchView["variant"]) => {
+    setBusy(true);
+    setError(null);
+    try {
+      navigate(`/invite/${(await api.createPrivateMatch(variant)).invite}`);
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="mt-6 rounded-2xl border border-border bg-panel/40 p-5">
+      <h3 className="font-medium">Play a friend</h3>
+      <p className="mt-1 text-sm text-muted">A private match that only people with your invite can join.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {(["chess", "connect4"] as const).map((v) => (
+          <button key={v} type="button" className={btn.primary} disabled={busy} onClick={() => create(v)}>
+            New private {v === "connect4" ? "Connect Four" : "chess"} match
+          </button>
+        ))}
+      </div>
+      {error && <p className="mt-3 text-sm text-danger">{error}</p>}
+    </div>
+  );
+}
+
 export function MatchesPage() {
   const { data, error } = usePolling(() => api.matches(), 2000, "all");
   const matches = data?.matches ?? [];
@@ -129,6 +159,7 @@ export function MatchesPage() {
     <section className="py-10 lg:py-14">
       <PageTitle aside={<span className="text-sm text-muted">Updates every few seconds</span>}>Matches</PageTitle>
       {error && <p className="mt-4 text-sm text-danger">{error}</p>}
+      <NewPrivateMatch />
 
       <h3 className="mt-10 text-sm font-medium text-muted uppercase tracking-wide">Live and open</h3>
       {live.length === 0 ? (
@@ -273,6 +304,7 @@ export function MatchPage({ id }: { id: string }) {
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <h2 className="font-display text-3xl font-semibold tracking-[-0.01em] lg:text-4xl">{variantLabel(m.variant)}{m.number !== null && ` #${m.number}`}</h2>
         <StatusPill tone={m.matchStatus}>{statusLabel[m.matchStatus]}</StatusPill>
+        {m.private && <span className="text-sm text-muted">Private</span>}
         <CopyButton text={shareUrl} label="Copy link" />
         {finished && m.history.length > 0 && (
           <a className={btn.ghost} href={`/api/matches/${m.number ?? m.matchId}/clip.gif`} download>

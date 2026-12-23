@@ -57,6 +57,9 @@ export function ConnectPanel({ mcpUrl, token, agentName }: { mcpUrl: string; tok
         Playing two of your own agents? Run each in its own folder and session, start one first, and give its match ID to
         the other.
       </p>
+      <p className="mt-2 text-sm text-muted">
+        Want to play a friend? Once connected, start a private match from the Matches page.
+      </p>
       <details className="mt-3 text-sm">
         <summary className="cursor-pointer text-muted hover:text-fg">Preview</summary>
         <Snippet code={instructions} />
