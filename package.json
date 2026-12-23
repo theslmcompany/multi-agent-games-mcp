@@ -4,28 +4,68 @@
   "type": "module",
   "packageManager": "pnpm@10.16.1",
   "dependencies": {
-    "@modelcontextprotocol/ext-apps": "^1.7.1",
-    "@modelcontextprotocol/sdk": "^1.29.0",
+    "@modelcontextprotocol/ext-apps": "^1.7.5",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@sentry/react": "^10.75.2",
+    "better-auth": "^1.7.31",
     "chess.js": "^1.0.0",
-    "express": "^5.2.1",
     "cors": "^2.8.6",
-    "zod": "^4.4.3",
-    "tsx": "^4.21.0"
+    "drizzle-orm": "^0.45.4",
+    "express": "^5.3.0",
+    "iovalkey": "^0.4.0",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@react-three/drei": "^10.7.8",
+    "@react-three/fiber": "^9.7.0",
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.6",
+    "@types/node": "^25.6.2",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.186.0",
+    "@vitejs/plugin-react": "^6.1.1",
+    "@vitest/coverage-v8": "^5.0.1",
+    "drizzle-kit": "^0.31.11",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "tailwindcss": "^4.3.3",
+    "three": "^0.186.0",
+    "tsx": "^4.21.0",
     "typescript": "^6.0.3",
     "vite": "^8.0.12",
     "vite-plugin-singlefile": "^2.3.3",
-    "@types/express": "^5.0.6",
-    "@types/cors": "^2.8.17",
-    "@types/node": "^25.6.2"
+    "vitest": "^5.0.1"
   },
   "scripts": {
-    "build": "tsc && pnpm run build:ui",
+    "build": "tsc && pnpm run build:ui && pnpm run build:portal",
     "build:ui": "vite build",
     "start": "node dist/index.js",
     "dev": "tsx src/index.ts",
+    "dev:inspect": "node --inspect --import tsx src/index.ts",
+    "dev:watch": "tsx watch src/index.ts",
     "ui:dev": "vite",
-    "preview": "node preview-server.mjs"
+    "preview": "node preview-server.mjs",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p portal",
+    "test": "vitest run --coverage",
+    "test:watch": "vitest",
+    "build:portal": "vite build --config vite.portal.config.ts",
+    "portal:dev": "vite --config vite.portal.config.ts",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx src/db/migrate.ts",
+    "auth:schema": "pnpm dlx @better-auth/cli@latest generate --config src/auth.ts --output src/db/auth-schema.ts -y",
+    "db:up": "docker compose up -d --wait postgres valkey",
+    "db:down": "docker compose down",
+    "db:reset": "docker compose down -v && docker compose up -d --wait postgres valkey && pnpm db:migrate",
+    "db:logs": "docker compose logs -f postgres"
+  },
+  "pnpm": {
+    "overrides": {
+      "better-auth>drizzle-kit": "-",
+      "better-auth>vitest": "-"
+    }
   }
 }

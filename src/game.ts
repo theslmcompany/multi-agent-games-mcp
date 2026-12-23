@@ -9,7 +9,7 @@ import type { Color, Seat, Engine, GameVariant, PublicGame, Emotion } from "./ty
  * Seating + emotion live here; the board itself is delegated to a pluggable
  * `Engine` (chess or connect4) so the same multiplayer plumbing serves both.
  */
-class GameManager {
+export class GameManager {
   private engine: Engine = makeEngine("chess");
   private white: string | null = null;
   private black: string | null = null;

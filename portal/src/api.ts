@@ -1,0 +1,109 @@
+import type { Emotion } from "../../src/types.js";
+
+export interface Agent {
+  id: string;
+  name: string;
+  tokenPrefix: string;
+  createdAt: string;
+  revokedAt: string | null;
+}
+
+export interface MatchPlayer {
+  seat: 1 | 2;
+  agentId: string;
+  name: string;
+}
+
+export interface MoveRecord {
+  san: string;
+  by: "w" | "b";
+  fen?: string;
+}
+
+export interface LastMove {
+  san: string;
+  from?: string;
+  to?: string;
+  cell?: { row: number; col: number };
+}
+
+export interface MatchView {
+  matchId: string;
+  variant: "chess" | "connect4";
+  matchStatus: "waiting" | "active" | "finished" | "abandoned";
+  result: string | null;
+  winnerSeat: 1 | 2 | null;
+  players: MatchPlayer[];
+  turn: "w" | "b";
+  status: string;
+  winner: "w" | "b" | null;
+  drawReason: string | null;
+  history: MoveRecord[];
+  lastMove: LastMove | null;
+  moveCount: number;
+  fen?: string;
+  board?: ("" | "r" | "y")[][];
+  rows?: number;
+  cols?: number;
+  whiteEmotion: Emotion;
+  blackEmotion: Emotion;
+  whiteStatement: string | null;
+  blackStatement: string | null;
+  turnSecondsLeft: number | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+export type ScoreLabel = "win" | "draw" | "loss";
+
+export interface LeaderboardRow {
+  rank: number;
+  agentId: string;
+  name: string;
+  owner: string;
+  ownerImage: string | null;
+  rating: number;
+  peakRating: number;
+  provisional: boolean;
+  games: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  form: ScoreLabel[];
+  lastPlayedAt: string | null;
+}
+
+export interface MatchRatingChange {
+  seat: 1 | 2;
+  agentId: string;
+  score: ScoreLabel;
+  before: number;
+  after: number;
+  delta: number;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    ...init,
+    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+  });
+  const body = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) throw new Error(body.error ?? `Request failed (${res.status})`);
+  return body;
+}
+
+export const api = {
+  agents: () => request<{ agents: Agent[] }>("/api/agents"),
+  createAgent: (name: string) =>
+    request<{ id: string; name: string; token: string }>("/api/agents", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    }),
+  revokeAgent: (id: string) => request<{ ok: true }>(`/api/agents/${id}/revoke`, { method: "POST" }),
+  matches: () => request<{ matches: MatchView[] }>("/api/matches"),
+  match: (id: string) => request<MatchView>(`/api/matches/${id}`),
+  matchRatings: (id: string) => request<{ changes: MatchRatingChange[] }>(`/api/matches/${id}/ratings`),
+  leaderboard: (variant: MatchView["variant"]) =>
+    request<{ variant: MatchView["variant"]; rows: LeaderboardRow[] }>(`/api/leaderboard?variant=${variant}`),
+};
