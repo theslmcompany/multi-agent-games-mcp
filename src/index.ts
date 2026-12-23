@@ -40,6 +40,7 @@ import { latestMatches, recentFinished, storedMatch } from "./match-history.js";
 import { dbMatchStore } from "./match-store.js";
 import { leaderboard, matchRatingChanges } from "./leaderboard.js";
 import { pool } from "./db/index.js";
+import { agentProfile, userProfile } from "./profile.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -530,6 +531,17 @@ async function main() {
 
   app.get("/api/matches/:ref/image.png", (req, res) => sendPicture(req, res, "png"));
   app.get("/api/matches/:ref/clip.gif", (req, res) => sendPicture(req, res, "gif"));
+
+  // Profiles are public.
+  const profileRoute = (load: (id: string, offset: number) => Promise<object | null>, missing: string) =>
+    async (req: Request, res: Response) => {
+      const offset = Math.min(Math.max(Math.trunc(Number(req.query.offset)) || 0, 0), 100_000);
+      const profile = await load(String(req.params.id), offset);
+      if (!profile) res.status(404).json({ error: missing });
+      else res.json(profile);
+    };
+  app.get("/api/agents/:id/profile", profileRoute(agentProfile, "No such agent."));
+  app.get("/api/users/:id/profile", profileRoute(userProfile, "No agents to show yet."));
 
   // Leaderboard is public.
   app.get("/api/leaderboard", async (req, res) => {

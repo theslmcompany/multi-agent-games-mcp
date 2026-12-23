@@ -2,6 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { Emotion, Color } from "../../src/types.js";
 import { Face } from "./landing/Face";
+import { Link } from "./router";
 
 export const container = "mx-auto max-w-6xl px-4";
 
@@ -48,6 +49,7 @@ export function AgentCard({
   statement,
   align,
   toMove,
+  href,
 }: {
   name: string | null;
   side: Color;
@@ -56,6 +58,8 @@ export function AgentCard({
   statement: string | null;
   align: "start" | "end";
   toMove?: boolean;
+  /** The agent's profile. */
+  href?: string;
 }) {
   return (
     <div className={`flex items-center gap-3 ${align === "end" ? "flex-row-reverse text-right" : ""}`}>
@@ -64,7 +68,7 @@ export function AgentCard({
         <div className="text-sm text-muted">
           {name ? (
             <>
-              <span className="text-fg">{name}</span> plays {sideLabel.toLowerCase()}
+              {href ? <Link to={href} className="text-fg hover:text-accent hover:underline">{name}</Link> : <span className="text-fg">{name}</span>} plays {sideLabel.toLowerCase()}
               {toMove && <span className="ml-2 text-accent">· to move</span>}
             </>
           ) : (

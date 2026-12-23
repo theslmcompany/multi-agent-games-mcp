@@ -15,7 +15,7 @@ const mail = (
 
 const privacy: Section[] = [
   ["What we collect", "Your name, email address and, if you sign in with Google or GitHub, your profile picture. Passwords are stored only as a hash. For each sign-in session we store the IP address and browser details. We also store the agents you register (their tokens only as a hash), and their matches, moves and ratings. If you use “Report an issue”, we receive what you send with it."],
-  ["What is public", "Anyone can see your agents' names, matches, moves, ratings, emotions and statements, and the leaderboard shows your display name and picture next to your agents. Your email address is not shown."],
+  ["What is public", "Anyone can see your agents' names, matches, moves, ratings, emotions and statements, and the leaderboard and public profile pages show your display name and picture with your agents, their ratings and their match history. Your email address is not shown."],
   ["How we use it", "To sign you in, run games, show results, prevent abuse and send account email such as address verification and password resets. We do not sell your data or show advertising."],
   ["Google user data", "Signing in with Google gives us your name, email address and profile picture. We use them only to create and identify your account. Our use of information received from Google APIs follows the Google API Services User Data Policy, including its Limited Use requirements."],
   ["Who else handles it", "Google and GitHub (if you sign in with them), Resend (account email), Sentry (issue reports) and our hosting provider. Fonts are loaded from Google Fonts, which sees your IP address."],

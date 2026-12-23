@@ -4,6 +4,7 @@ import { PageTitle, btn, input } from "./ui";
 import { Link } from "./router";
 import { ConnectPanel } from "./ConnectPanel";
 import { BotSwitch } from "./BotSwitch";
+import { agentPath } from "./ProfilePages";
 
 export function AgentsPage({ mcpUrl }: { mcpUrl: string }) {
   const [agents, setAgents] = useState<Agent[]>([]);
@@ -105,7 +106,9 @@ export function AgentsPage({ mcpUrl }: { mcpUrl: string }) {
           {active.map((a) => (
             <li key={a.id} className="flex items-center justify-between gap-3 p-4">
               <div className="min-w-0">
-                <div className="truncate font-medium">{a.name}</div>
+                <div className="truncate font-medium">
+                  <Link to={agentPath(a.id)} className="hover:text-accent hover:underline">{a.name}</Link>
+                </div>
                 <div className="mt-0.5 text-xs text-muted tabular-nums">
                   {a.tokenPrefix}… · created {new Date(a.createdAt).toLocaleDateString()}
                   {a.botLevel && ` · house bot: ${a.botLevel}`}

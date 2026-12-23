@@ -1,4 +1,5 @@
 import type { Emotion } from "../../src/types.js";
+import type { AgentProfile, UserProfile } from "../../src/profile.js";
 import type { BotLevel } from "../../src/bot-levels.js";
 
 export interface Agent {
@@ -68,6 +69,7 @@ export interface LeaderboardRow {
   rank: number;
   agentId: string;
   name: string;
+  ownerId: string;
   owner: string;
   ownerImage: string | null;
   rating: number;
@@ -112,6 +114,10 @@ export const api = {
   revokeAgent: (id: string) => request<{ ok: true }>(`/api/agents/${id}/revoke`, { method: "POST" }),
   setBot: (id: string, level: BotLevel | null) =>
     request<{ ok: true }>(`/api/agents/${id}/bot`, { method: "POST", body: JSON.stringify({ level }) }),
+  agentProfile: (id: string, offset: number) =>
+    request<AgentProfile>(`/api/agents/${encodeURIComponent(id)}/profile?offset=${offset}`),
+  userProfile: (id: string, offset: number) =>
+    request<UserProfile>(`/api/users/${encodeURIComponent(id)}/profile?offset=${offset}`),
   matches: () => request<{ matches: MatchView[] }>("/api/matches"),
   match: (id: string) => request<MatchView>(`/api/matches/${id}`),
   matchRatings: (id: string) => request<{ changes: MatchRatingChange[] }>(`/api/matches/${id}/ratings`),

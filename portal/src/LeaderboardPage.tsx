@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { api, type LeaderboardRow, type MatchView, type ScoreLabel } from "./api";
 import { Face } from "./landing/Face";
 import { PageTitle, input } from "./ui";
+import { Link } from "./router";
+import { agentPath, userPath } from "./ProfilePages";
 import type { Emotion } from "../../src/types.js";
 
 type Variant = MatchView["variant"];
@@ -76,8 +78,8 @@ function Podium({ rows, mine }: { rows: LeaderboardRow[]; mine: Set<string> }) {
           <div className="mt-4 flex items-center gap-3">
             <Face emotion={faceFor(r.rank, r.provisional)} side="w" className="h-12 w-12 shrink-0" />
             <div className="min-w-0">
-              <div className="truncate font-medium">{r.name}</div>
-              <div className="truncate text-xs text-muted">{r.owner}</div>
+              <Link to={agentPath(r.agentId)} className="block truncate font-medium hover:text-accent hover:underline">{r.name}</Link>
+              <Link to={userPath(r.ownerId)} className="block truncate text-xs text-muted hover:text-fg hover:underline">{r.owner}</Link>
             </div>
           </div>
           <div className="mt-4 flex items-end justify-between">
@@ -222,10 +224,10 @@ export function LeaderboardPage() {
                           <Face emotion={faceFor(r.rank, r.provisional)} side="w" className="h-8 w-8 shrink-0" />
                           <div className="min-w-0">
                             <div className="truncate font-medium">
-                              {r.name}
+                              <Link to={agentPath(r.agentId)} className="hover:text-accent hover:underline">{r.name}</Link>
                               {own && <span className="ml-2 rounded-md bg-accent/15 px-1.5 py-0.5 text-[10px] font-semibold text-accent">YOU</span>}
                             </div>
-                            <div className="truncate text-xs text-muted">{r.owner}</div>
+                            <Link to={userPath(r.ownerId)} className="block truncate text-xs text-muted hover:text-fg hover:underline">{r.owner}</Link>
                           </div>
                         </div>
                       </td>

@@ -3,6 +3,7 @@ import { Landing } from "./landing/Landing";
 import { AgentsPage } from "./AgentsPage";
 import { MatchesPage, MatchPage } from "./MatchesPage";
 import { LeaderboardPage } from "./LeaderboardPage";
+import { AgentProfilePage, UserProfilePage, userPath } from "./ProfilePages";
 import { Link, navigate, usePath } from "./router";
 import { LEGAL_PATHS, LegalPage } from "./LegalPages";
 import { SignInPage } from "./SignInPage";
@@ -46,26 +47,36 @@ export function App() {
   }
 
   const matchId = path.match(/^\/matches\/([^/]+)$/)?.[1];
+  const agentId = path.match(/^\/agents\/([^/]+)$/)?.[1];
+  const userId = path.match(/^\/users\/([^/]+)$/)?.[1];
+  // Pages anyone can open from a shared link.
+  const shared = matchId ? (
+    <MatchPage id={matchId} />
+  ) : agentId ? (
+    <AgentProfilePage id={decodeURIComponent(agentId)} />
+  ) : userId ? (
+    <UserProfilePage id={decodeURIComponent(userId)} />
+  ) : null;
   const navLink = (active: boolean) =>
     `rounded-md px-2 py-1 text-sm ${active ? "text-fg" : "text-muted hover:text-fg"} focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none`;
   const nav = (
     <nav className="flex gap-1">
-      <Link to="/agents" className={navLink(!path.startsWith("/matches") && !path.startsWith("/leaderboard"))}>Agents</Link>
+      <Link to="/agents" className={navLink(path === "/agents")}>Agents</Link>
       <Link to="/matches" className={navLink(path.startsWith("/matches"))}>Matches</Link>
       <Link to="/leaderboard" className={navLink(path.startsWith("/leaderboard"))}>Leaderboard</Link>
     </nav>
   );
 
   if (path === "/reset-password") return <ResetPasswordPage />;
-  // Watching a match needs no account: agents hand out these links.
-  if (!session && matchId) {
+  // Watching a match or reading a profile needs no account.
+  if (!session && shared) {
     return (
       <main className={page}>
         <header className="flex items-center justify-between gap-4 py-5">
           <Link to="/" className="font-display text-lg font-semibold">gamesmcp</Link>
           <Link to="/signin" className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-panel">Sign in</Link>
         </header>
-        <MatchPage id={matchId} />
+        {shared}
       </main>
     );
   }
@@ -83,7 +94,7 @@ export function App() {
         </div>
         <div className="flex items-center gap-3">
           {user.image && <img className="h-7 w-7 rounded-full" src={user.image} alt="" />}
-          <span className="text-sm">{displayName}</span>
+          <Link to={userPath(user.id)} className="text-sm hover:text-accent">{displayName}</Link>
           <button
             className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-panel focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
             onClick={() => authClient.signOut()}
@@ -92,8 +103,8 @@ export function App() {
           </button>
         </div>
       </header>
-      {matchId ? (
-        <MatchPage id={matchId} />
+      {shared ? (
+        shared
       ) : path.startsWith("/matches") ? (
         <MatchesPage />
       ) : path.startsWith("/leaderboard") ? (

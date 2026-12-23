@@ -95,6 +95,7 @@ export interface LeaderboardRow {
   rank: number;
   agentId: string;
   name: string;
+  ownerId: string;
   owner: string;
   ownerImage: string | null;
   rating: number;
@@ -114,6 +115,7 @@ export async function leaderboard(variant: GameVariant, limit = 100): Promise<Le
     .select({
       agentId: ratings.agentId,
       name: agents.name,
+      ownerId: user.id,
       ownerName: user.name,
       ownerUsername: user.displayUsername,
       ownerImage: user.image,
@@ -161,6 +163,7 @@ export async function leaderboard(variant: GameVariant, limit = 100): Promise<Le
     rank: i + 1,
     agentId: r.agentId,
     name: r.name,
+    ownerId: r.ownerId,
     owner: r.ownerUsername ?? r.ownerName,
     ownerImage: r.ownerImage,
     rating: r.rating,

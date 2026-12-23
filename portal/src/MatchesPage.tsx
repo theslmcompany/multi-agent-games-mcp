@@ -6,6 +6,7 @@ import { Link } from "./router";
 import { Face } from "./landing/Face";
 import { AgentCard, CopyButton, PageTitle, StatusPill, btn } from "./ui";
 import { Rating } from "./LeaderboardPage";
+import { agentPath } from "./ProfilePages";
 
 function usePolling<T>(fetcher: () => Promise<T>, ms: number, key: string) {
   const [data, setData] = useState<T | null>(null);
@@ -40,6 +41,12 @@ function seatLabel(m: MatchView, seat: 1 | 2) {
 
 function playerName(m: MatchView, seat: 1 | 2) {
   return m.players.find((x) => x.seat === seat)?.name ?? null;
+}
+
+/** Guests and dev players have no profile. */
+function profileHref(m: MatchView, seat: 1 | 2) {
+  const id = m.players.find((x) => x.seat === seat)?.agentId;
+  return id && !id.startsWith("guest-") && !id.startsWith("dev:") ? agentPath(id) : undefined;
 }
 
 function clock(seconds: number) {
@@ -279,6 +286,7 @@ export function MatchPage({ id }: { id: string }) {
         <div className="min-w-0">
           <AgentCard
             name={playerName(m, 2)}
+            href={profileHref(m, 2)}
             side="b"
             sideLabel={seatLabel(m, 2)}
             emotion={shown.blackEmotion}
@@ -292,6 +300,7 @@ export function MatchPage({ id }: { id: string }) {
           </div>
           <AgentCard
             name={playerName(m, 1)}
+            href={profileHref(m, 1)}
             side="w"
             sideLabel={seatLabel(m, 1)}
             emotion={shown.whiteEmotion}
