@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { EventEmitter, once } from "node:events";
+import type { MatchRepository, StoredMatch } from "./match-repo.js";
+import { memoryRepository } from "./match-repo.js";
 import { GameManager } from "./game.js";
+import { botPlayer, isBot, levelOfBot, type BotLevel } from "./bot-levels.js";
+import type { BotPosition } from "./bot.js";
 import type { RateLimiter } from "./rate-limit.js";
 import type { Player } from "./agents.js";
 import type { Color, Emotion, GameVariant, PublicGame } from "./types.js";
@@ -18,6 +22,7 @@ export interface PublicPlayer {
 /** What tools and the portal see. Extends the per-board view with match metadata. */
 export interface PublicMatch extends PublicGame {
   matchId: string;
+  number: number | null;
   matchStatus: MatchStatus;
   result: MatchResult;
   winnerSeat: SeatNo | null;
@@ -31,12 +36,14 @@ export interface PublicMatch extends PublicGame {
   finishedAt: string | null;
 }
 
-/** Persistence hooks. The manager awaits each so a failed write surfaces to the caller. */
+/** The permanent record. The manager awaits each so a failed write surfaces to the caller. */
 export interface MatchStore {
   created(match: Match): Promise<void>;
   joined(match: Match): Promise<void>;
   moved(match: Match, seat: SeatNo, san: string, fen: string | undefined): Promise<void>;
   finished(match: Match): Promise<void>;
+  /** The public number of a stored match, for snapshots taken before it was known. */
+  numberOf?(id: string): Promise<number | null>;
 }
 
 export const noopStore: MatchStore = {
@@ -53,16 +60,27 @@ export interface MatchOptions {
   disconnectGraceMs: number;
   /** How long a match waits for an opponent. */
   waitingTtlMs: number;
+  /** How long an ended match stays in the repository (with its faces and statements). */
+  keepEndedMs: number;
   /** Optional cap on how often one agent may create matches. */
   createLimiter?: RateLimiter;
-  /** Optional store for matches in progress. */
-  cache?: MatchCache;
+}
+
+export interface Bots {
+  /** The level this agent accepts as an opponent, or null if it does not want one. */
+  levelFor(agentId: string): Promise<BotLevel | null>;
+  choose(level: BotLevel, position: BotPosition): Promise<string>;
+  /** How long a match stays open for a real opponent first. */
+  joinAfterMs: number;
+  /** Pause before a bot's reply, so people can follow. */
+  moveDelayMs: number;
 }
 
 export const DEFAULT_MATCH_OPTIONS: MatchOptions = {
   turnMs: 180_000,
   disconnectGraceMs: 60_000,
   waitingTtlMs: 1_800_000,
+  keepEndedMs: 600_000,
 };
 
 /** Results where the loser gave up or vanished; the engine knows nothing of them. */
@@ -71,24 +89,25 @@ const FORFEITS: readonly MatchResult[] = ["resignation", "timeout", "disconnect"
 /** What it takes to rebuild a match that has not ended. */
 export interface MatchSnapshot {
   id: string;
+  number?: number | null;
   variant: GameVariant;
   players: [Player | null, Player | null];
   createdAt: number;
   startedAt: number | null;
   moves: string[];
   emotions: { emotion: Emotion; statement: string | null }[]; // seat 1, seat 2
-}
-
-/** Where live matches are kept so they outlive the process. */
-export interface MatchCache {
-  save(snapshot: MatchSnapshot): Promise<void>;
-  remove(id: string): Promise<void>;
-  load(): Promise<MatchSnapshot[]>;
+  status?: MatchStatus;
+  result?: MatchResult;
+  winnerSeat?: SeatNo | null;
+  finishedAt?: number | null;
+  turnDeadline?: number | null;
 }
 
 /** One match: two seats, one board (a GameManager), and a change signal for long-polls. */
 export class Match {
   id: string = randomUUID();
+  /** Assigned by the store when the match is first saved. */
+  number: number | null = null;
   readonly game = new GameManager();
   readonly players: [Player | null, Player | null] = [null, null];
   status: MatchStatus = "waiting";
@@ -98,35 +117,48 @@ export class Match {
   startedAt: Date | null = null;
   finishedAt: Date | null = null;
   turnDeadline: number | null = null;
-  private readonly changes = new EventEmitter();
+  /** The final state is in the store, so this copy may be dropped. */
+  saved = false;
 
   constructor(
     readonly variant: GameVariant,
     private readonly turnMs = DEFAULT_MATCH_OPTIONS.turnMs
   ) {
     this.game.newGame(variant);
-    this.changes.setMaxListeners(50);
   }
 
   /** Rebuild from a snapshot. The seat to move gets a full clock: downtime is not its fault. */
   static restore(s: MatchSnapshot, turnMs: number): Match {
     const match = new Match(s.variant, turnMs);
     match.id = s.id;
+    match.number = s.number ?? null;
     match.createdAt = new Date(s.createdAt);
     for (const player of s.players) if (player) match.join(player);
-    const [p1, p2] = s.players;
-    s.moves.forEach((mv) => match.game.move((match.game.toPublic(null).turn === "w" ? p1 : p2)!.agentId, mv));
+    match.game.replay(s.moves);
+    // A forfeit leaves the board mid-game, so only a finished board sets these.
+    const end = s.moves.length ? match.game.toPublic(null) : null;
+    if (end && ["checkmate", "stalemate", "draw", "win"].includes(end.status)) {
+      match.finish(end.status as "checkmate" | "stalemate" | "draw" | "win", end.winner);
+    }
     s.emotions.forEach(({ emotion, statement }, i) => {
       const p = s.players[i];
       if (p) match.game.setEmotion(p.agentId, emotion, statement ?? undefined);
     });
     match.startedAt = s.startedAt === null ? null : new Date(s.startedAt);
+    if (s.status) {
+      match.status = s.status;
+      match.result = s.result ?? null;
+      match.winnerSeat = s.winnerSeat ?? null;
+      match.finishedAt = s.finishedAt ? new Date(s.finishedAt) : null;
+      match.turnDeadline = s.turnDeadline ?? null;
+    }
     return match;
   }
 
   snapshot(): MatchSnapshot {
     return {
       id: this.id,
+      number: this.number,
       variant: this.variant,
       players: [this.players[0], this.players[1]],
       createdAt: this.createdAt.getTime(),
@@ -136,12 +168,12 @@ export class Match {
         emotion: this.game.emotionOf(c),
         statement: this.game.statementOf(c),
       })),
+      status: this.status,
+      result: this.result,
+      winnerSeat: this.winnerSeat,
+      finishedAt: this.finishedAt?.getTime() ?? null,
+      turnDeadline: this.turnDeadline,
     };
-  }
-
-  /** Run `listener` after every change to the match. */
-  onChange(listener: () => void) {
-    this.changes.on("change", listener);
   }
 
   seatOf(agentId: string | null): SeatNo | null {
@@ -168,7 +200,6 @@ export class Match {
       this.startedAt = new Date();
       this.turnDeadline = Date.now() + this.turnMs;
     }
-    this.signal();
     return seat;
   }
 
@@ -180,7 +211,6 @@ export class Match {
     if (["checkmate", "stalemate", "draw", "win"].includes(state.status)) {
       this.finish(state.status as "checkmate" | "stalemate" | "draw" | "win", state.winner);
     }
-    this.signal();
     return this.toPublic(agentId);
   }
 
@@ -196,7 +226,6 @@ export class Match {
   forfeit(loser: SeatNo, reason: "resignation" | "timeout" | "disconnect") {
     if (this.status !== "active") return;
     this.finish(reason, loser === 1 ? "b" : "w");
-    this.signal();
   }
 
   /** Drop a match nobody joined. */
@@ -204,7 +233,6 @@ export class Match {
     if (this.status !== "waiting") return;
     this.status = "abandoned";
     this.finishedAt = new Date();
-    this.signal();
   }
 
   /** The seat whose turn it is. */
@@ -219,34 +247,8 @@ export class Match {
     this.finishedAt = new Date();
   }
 
-  private signal() {
-    this.changes.emit("change");
-  }
-
-  /** Resolve when it is `agentId`'s turn, the match ends, or the timeout elapses. */
-  async waitForTurn(agentId: string, timeoutMs: number): Promise<PublicMatch> {
-    const deadline = Date.now() + timeoutMs;
-    for (;;) {
-      const view = this.toPublic(agentId);
-      if (view.yourTurn || view.matchStatus === "finished" || view.matchStatus === "abandoned") return view;
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) return view;
-      const ac = new AbortController();
-      const timer = setTimeout(() => ac.abort(), remaining);
-      try {
-        await once(this.changes, "change", { signal: ac.signal });
-      } catch {
-        return this.toPublic(agentId); // timed out
-      } finally {
-        clearTimeout(timer);
-      }
-    }
-  }
-
   setEmotion(agentId: string, emotion: Emotion, statement?: string) {
-    const r = this.game.setEmotion(agentId, emotion, statement);
-    this.signal();
-    return r;
+    return this.game.setEmotion(agentId, emotion, statement);
   }
 
   toPublic(agentId: string | null): PublicMatch {
@@ -267,6 +269,7 @@ export class Match {
       black: p2?.name ?? null,
       you: yourSeat ? this.players[yourSeat - 1]!.name : null,
       matchId: this.id,
+      number: this.number,
       matchStatus: this.status,
       result: this.result,
       winnerSeat: this.winnerSeat,
@@ -286,48 +289,213 @@ export class Match {
   }
 }
 
-/** All matches in this process, plus which match each agent is currently in. */
-export class MatchManager {
-  private readonly matches = new Map<string, Match>();
-  private readonly current = new Map<string, string>(); // agentId -> matchId
+const isLive = (status: MatchStatus) => status === "waiting" || status === "active";
 
+/** A stored public view as one agent sees it, with the clock brought up to date. */
+function viewFor(stored: StoredMatch, agentId: string | null): PublicMatch {
+  const { view, snapshot } = stored;
+  const seat = view.players.find((p) => p.agentId === agentId)?.seat ?? null;
+  const deadline = snapshot.turnDeadline;
+  return {
+    ...view,
+    you: view.players.find((p) => p.seat === seat)?.name ?? null,
+    yourColor: seat === 1 ? "w" : seat === 2 ? "b" : null,
+    yourSeat: seat,
+    yourTurn: view.matchStatus === "active" && seat !== null && view.turn === (seat === 1 ? "w" : "b"),
+    turnSecondsLeft:
+      view.matchStatus === "active" && deadline ? Math.max(0, Math.ceil((deadline - Date.now()) / 1000)) : null,
+  };
+}
+
+/**
+ * Runs matches without holding any: each change loads the match from the
+ * repository, applies it and writes it back. Only locks and long-poll wake-ups
+ * live here, keyed by id (one server process).
+ */
+export class MatchManager {
   private readonly disconnectedAt = new Map<string, number>(); // agentId -> time
+  private readonly locks = new Map<string, Promise<unknown>>();
+  private readonly changes = new EventEmitter();
   private readonly options: MatchOptions;
 
   constructor(
     private readonly store: MatchStore = noopStore,
-    options: Partial<MatchOptions> = {}
+    options: Partial<MatchOptions> = {},
+    private readonly repo: MatchRepository = memoryRepository()
   ) {
     this.options = { ...DEFAULT_MATCH_OPTIONS, ...options };
+    this.changes.setMaxListeners(0); // one listener per waiting agent
   }
 
-  /** Bring back the matches that were in progress. Returns how many. */
-  async restore(): Promise<number> {
-    let restored = 0;
-    for (const snapshot of (await this.options.cache?.load()) ?? []) {
-      try {
-        const match = Match.restore(snapshot, this.options.turnMs);
-        this.matches.set(match.id, match);
-        for (const p of match.players) if (p) this.current.set(p.agentId, match.id);
-        this.track(match);
-        restored++;
-      } catch (err) {
-        console.error(`restore: match ${snapshot.id}:`, err instanceof Error ? err.message : err);
-      }
+  /** The match with this id or number, if it is live or ended recently. */
+  async view(ref: string): Promise<PublicMatch | null> {
+    const stored = await this.repo.get(ref);
+    return stored ? viewFor(stored, null) : null;
+  }
+
+  /** Matches waiting or being played, newest first. */
+  async live(limit = 100): Promise<PublicMatch[]> {
+    return (await this.repo.live(limit)).map((m) => viewFor(m, null));
+  }
+
+  /** Matches waiting for an opponent, oldest first. */
+  async open(): Promise<PublicMatch[]> {
+    const ids = [...(await this.repo.open("chess")), ...(await this.repo.open("connect4"))];
+    const found = await Promise.all(ids.map((id) => this.view(id)));
+    return found.filter((m): m is PublicMatch => m?.matchStatus === "waiting");
+  }
+
+  /** The agent's current match as they see it. */
+  async current(player: Player): Promise<PublicMatch> {
+    return viewFor(await this.requireCurrent(player), player.agentId);
+  }
+
+  /** Create a match and seat the creator in seat 1. Abandons the creator's own waiting match, if any. */
+  async create(variant: GameVariant, player: Player): Promise<Match> {
+    return this.lock(`agent:${player.agentId}`, () => this.createLocked(variant, player));
+  }
+
+  /**
+   * Join a specific match, or the oldest open match not created by this agent.
+   * If there is nothing to join, create one and wait.
+   */
+  async join(player: Player, matchId?: string, variant: GameVariant = "chess"): Promise<{ match: Match; seat: SeatNo; created: boolean }> {
+    return this.lock(`agent:${player.agentId}`, () =>
+      this.lock(matchId ? `join:${matchId}` : `pair:${variant}`, async () => {
+        if (matchId) return this.joinLocked(player, matchId);
+        for (const id of await this.repo.open(variant)) {
+          const stored = await this.repo.get(id);
+          if (!stored || stored.view.matchStatus !== "waiting") continue;
+          if (Date.now() - stored.snapshot.createdAt >= this.options.waitingTtlMs) continue;
+          if (stored.view.players.some((p) => p.agentId === player.agentId)) continue;
+          return this.joinLocked(player, id);
+        }
+        return { match: await this.createLocked(variant, player), seat: 1 as SeatNo, created: true };
+      })
+    );
+  }
+
+  async move(player: Player, mv: string): Promise<PublicMatch> {
+    const { snapshot } = await this.requireCurrent(player);
+    return this.lock(snapshot.id, async () => this.applyMove(await this.load(snapshot.id), player.agentId, mv));
+  }
+
+  private async applyMove(match: Match, agentId: string, mv: string): Promise<PublicMatch> {
+    await this.expire(match); // a move after the deadline loses, even before the next sweep
+    const before = match.game.toPublic(agentId).moveCount;
+    const view = match.move(agentId, mv);
+    await this.save(match);
+    const last = view.history[before];
+    if (last) await this.store.moved(match, last.by === "w" ? 1 : 2, last.san, last.fen);
+    if (match.status === "finished") await this.saveEnded(match);
+    return view;
+  }
+
+  /**
+   * Call periodically: seat a house bot in matches that have waited long enough
+   * (only where the creator asked for one) and play the bots' turns.
+   */
+  async playBots(bots: Bots): Promise<void> {
+    for (const { snapshot, view } of await this.repo.live(Number.MAX_SAFE_INTEGER)) {
+      await this.guard(`bot: match ${snapshot.id}`, async () => {
+        if (view.matchStatus === "waiting") await this.seatBot(snapshot, bots);
+        else await this.botTurn(snapshot, view, bots);
+      });
     }
-    return restored;
   }
 
-  /** Mirror a match into the cache until it ends. A cache failure never stops play. */
-  private track(match: Match) {
-    const { cache } = this.options;
-    if (!cache) return;
-    match.onChange(() => {
-      const live = match.status === "waiting" || match.status === "active";
-      (live ? cache.save(match.snapshot()) : cache.remove(match.id)).catch((err: Error) =>
-        console.error(`match cache: ${match.id}:`, err.message)
-      );
+  private async seatBot(snapshot: MatchSnapshot, bots: Bots) {
+    const creator = snapshot.players[0];
+    const age = Date.now() - snapshot.createdAt;
+    if (!creator || age < bots.joinAfterMs || age >= this.options.waitingTtlMs) return;
+    const level = await bots.levelFor(creator.agentId);
+    if (!level) return;
+    await this.lock(snapshot.id, async () => {
+      const match = await this.load(snapshot.id);
+      if (match.status !== "waiting") return; // someone else got there first
+      const bot = botPlayer(level);
+      match.join(bot);
+      match.setEmotion(bot.agentId, "confident", `House bot, ${level} level. Your move to lose.`);
+      await this.save(match);
+      await this.store.joined(match);
     });
+  }
+
+  private async botTurn(snapshot: MatchSnapshot, view: PublicMatch, bots: Bots) {
+    const agentId = snapshot.players[view.turn === "w" ? 0 : 1]?.agentId;
+    if (!agentId || !isBot(agentId)) return;
+    const level = levelOfBot(agentId);
+    const lastMoveAt = (snapshot.turnDeadline ?? 0) - this.options.turnMs;
+    if (!level || Date.now() - lastMoveAt < bots.moveDelayMs) return;
+    const mv = await bots.choose(level, view); // outside the lock: it may take a while
+    await this.lock(snapshot.id, async () => {
+      const match = await this.load(snapshot.id);
+      if (match.status !== "active" || match.game.toPublic(null).moveCount !== view.moveCount) return;
+      await this.applyMove(match, agentId, mv);
+    });
+  }
+
+  async resign(player: Player): Promise<PublicMatch> {
+    const { snapshot } = await this.requireCurrent(player);
+    return this.lock(snapshot.id, async () => {
+      const match = await this.load(snapshot.id);
+      const view = match.resign(player.agentId);
+      await this.save(match);
+      await this.saveEnded(match);
+      return view;
+    });
+  }
+
+  async setEmotion(player: Player, emotion: Emotion, statement?: string) {
+    const { snapshot } = await this.requireCurrent(player);
+    return this.lock(snapshot.id, async () => {
+      const match = await this.load(snapshot.id);
+      const { color } = match.setEmotion(player.agentId, emotion, statement);
+      await this.save(match);
+      return { color, game: match.toPublic(player.agentId) };
+    });
+  }
+
+  async opponentEmotion(player: Player) {
+    const view = await this.current(player);
+    const color: Color = view.yourSeat === 1 ? "b" : "w";
+    const opponent = view.players.find((p) => p.seat !== view.yourSeat)?.agentId ?? null;
+    return {
+      opponent,
+      opponentColor: color,
+      emotion: color === "w" ? view.whiteEmotion : view.blackEmotion,
+      statement: color === "w" ? view.whiteStatement : view.blackStatement,
+      waiting: opponent === null,
+    };
+  }
+
+  /** Resolve when it is the agent's turn, their match ends, or the timeout elapses. */
+  async waitForTurn(player: Player, timeoutMs: number): Promise<PublicMatch> {
+    const deadline = Date.now() + timeoutMs;
+    const { id } = (await this.requireCurrent(player)).snapshot;
+    for (;;) {
+      // Listen before reading, so a change in between is not missed.
+      const ac = new AbortController();
+      const changed = once(this.changes, id, { signal: ac.signal }).then(
+        () => true,
+        () => false
+      );
+      const stored = await this.repo.get(id);
+      if (!stored) {
+        ac.abort();
+        throw new Error("That match is over. Call join_match or create_match.");
+      }
+      const view = viewFor(stored, player.agentId);
+      const remaining = deadline - Date.now();
+      if (view.yourTurn || !isLive(view.matchStatus) || remaining <= 0) {
+        ac.abort();
+        return view;
+      }
+      const timer = setTimeout(() => ac.abort(), remaining);
+      const woke = await changed;
+      clearTimeout(timer);
+      if (!woke) return viewFor((await this.repo.get(id)) ?? stored, player.agentId);
+    }
   }
 
   /** The agent has a live session again (or just made a request). */
@@ -337,142 +505,180 @@ export class MatchManager {
 
   /** The agent's last session closed; starts the grace period. */
   disconnected(agentId: string) {
-    if (this.currentOf(agentId)?.status === "active") this.disconnectedAt.set(agentId, Date.now());
+    this.disconnectedAt.set(agentId, Date.now());
   }
 
   /** Apply every timer that has run out. Call periodically. */
   async sweep(): Promise<void> {
-    for (const match of this.matches.values()) {
-      try {
-        await this.expire(match);
-      } catch (err) {
-        console.error(`sweep: match ${match.id}:`, err instanceof Error ? err.message : err);
-      }
+    for (const id of await this.repo.due(Date.now())) {
+      await this.guard(`sweep: match ${id}`, () => this.lock(id, async () => this.expire(await this.load(id))));
     }
-    for (const agentId of this.disconnectedAt.keys()) {
-      if (this.currentOf(agentId)?.status !== "active") this.disconnectedAt.delete(agentId);
+    // Longest gone first: if both left, the one who left first loses.
+    const gone = [...this.disconnectedAt].sort((a, b) => a[1] - b[1]);
+    for (const [agentId, at] of gone) {
+      await this.guard(`sweep: agent ${agentId}`, async () => {
+        const id = await this.repo.currentOf(agentId);
+        const stored = id ? await this.repo.get(id) : null;
+        if (!id || stored?.view.matchStatus !== "active") return void this.disconnectedAt.delete(agentId);
+        if (Date.now() - at < this.options.disconnectGraceMs) return;
+        await this.lock(id, async () => {
+          const match = await this.load(id);
+          const seat = match.seatOf(agentId);
+          if (match.status !== "active" || !seat) return;
+          match.forfeit(seat, "disconnect");
+          await this.save(match);
+          await this.saveEnded(match);
+        });
+        this.disconnectedAt.delete(agentId);
+      });
     }
   }
 
-  private async expire(match: Match): Promise<void> {
-    const now = Date.now();
-    if (match.status === "waiting") {
-      if (now - match.createdAt.getTime() < this.options.waitingTtlMs) return;
-      match.abandon();
-    } else if (match.status === "active") {
-      // The seat that left first loses, if its grace period is over.
-      const gone = match.players
-        .flatMap((p, i) => {
-          const at = p ? this.disconnectedAt.get(p.agentId) : undefined;
-          return at !== undefined && now - at >= this.options.disconnectGraceMs
-            ? [{ seat: (i + 1) as SeatNo, at }]
-            : [];
-        })
-        .sort((a, b) => a.at - b.at)[0];
-      if (gone) match.forfeit(gone.seat, "disconnect");
-      else if (match.turnDeadline !== null && now >= match.turnDeadline) match.forfeit(match.seatToMove, "timeout");
-      else return;
-    } else return;
-    await this.store.finished(match);
+  /** Run periodically: save ended matches whose write to the store failed. */
+  async retrySaves(): Promise<void> {
+    for (const id of await this.repo.unsaved()) {
+      await this.guard(`retry: match ${id}`, () => this.lock(id, async () => this.saveEnded(await this.load(id))));
+    }
   }
 
-  get(id: string): Match | undefined {
-    return this.matches.get(id);
+  /**
+   * Call once at startup: carry over matches kept in the old format, and give
+   * whoever is to move a full clock. Returns how many matches are live.
+   */
+  async recover(): Promise<number> {
+    for (const snapshot of await this.repo.legacy()) {
+      await this.guard(`recover: match ${snapshot.id}`, async () => {
+        const match = Match.restore(snapshot, this.options.turnMs);
+        match.number ??= (await this.store.numberOf?.(match.id)) ?? null;
+        await this.save(match);
+        for (const p of match.players) if (p) await this.repo.setCurrent(p.agentId, match.id);
+        await this.repo.dropLegacy(snapshot.id);
+      });
+    }
+    const live = await this.repo.live(Number.MAX_SAFE_INTEGER);
+    for (const { snapshot } of live) {
+      if (snapshot.status !== "active") continue;
+      await this.guard(`recover: match ${snapshot.id}`, async () => {
+        const match = await this.load(snapshot.id);
+        match.turnDeadline = Date.now() + this.options.turnMs;
+        await this.save(match);
+      });
+    }
+    return live.length;
   }
 
-  all(): Match[] {
-    return [...this.matches.values()].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-  }
-
-  open(): Match[] {
-    return this.all().filter((m) => m.status === "waiting");
-  }
-
-  currentOf(agentId: string): Match | undefined {
-    const id = this.current.get(agentId);
-    return id ? this.matches.get(id) : undefined;
-  }
-
-  /** Create a match and seat the creator in seat 1. Abandons the creator's own waiting match, if any. */
-  async create(variant: GameVariant, player: Player): Promise<Match> {
+  private async createLocked(variant: GameVariant, player: Player): Promise<Match> {
     if (this.options.createLimiter && !this.options.createLimiter.take(player.agentId)) {
       throw new Error("Rate limit: too many matches created. Try again in a few minutes.");
     }
     await this.leaveIfIdle(player);
     const match = new Match(variant, this.options.turnMs);
-    this.matches.set(match.id, match);
-    this.track(match);
     match.join(player);
-    this.current.set(player.agentId, match.id);
-    await this.store.created(match);
+    await this.store.created(match); // assigns the number
+    await this.save(match);
+    await this.repo.setCurrent(player.agentId, match.id);
     return match;
   }
 
-  /**
-   * Join a specific match, or the oldest open match not created by this agent.
-   * If there is nothing to join, create one and wait.
-   */
-  async join(player: Player, matchId?: string, variant: GameVariant = "chess"): Promise<{ match: Match; seat: SeatNo; created: boolean }> {
-    let match: Match | undefined;
-    if (matchId) {
-      match = this.matches.get(matchId);
-      if (!match) throw new Error(`No match with id ${matchId}.`);
-    } else {
-      match = this.open()
-        .filter(
-          (m) =>
-            m.variant === variant &&
-            m.seatOf(player.agentId) === null &&
-            Date.now() - m.createdAt.getTime() < this.options.waitingTtlMs
-        )
-        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0];
-      if (!match) {
-        const created = await this.create(variant, player);
-        return { match: created, seat: 1, created: true };
+  private async joinLocked(player: Player, matchId: string): Promise<{ match: Match; seat: SeatNo; created: boolean }> {
+    const found = await this.repo.get(matchId);
+    if (!found) throw new Error(`No match with id ${matchId}.`);
+    const { id } = found.snapshot;
+    if (!found.view.players.some((p) => p.agentId === player.agentId)) await this.leaveIfIdle(player);
+    return this.lock(id, async () => {
+      const match = await this.load(id);
+      await this.expire(match);
+      const wasSeated = match.seatOf(player.agentId) !== null;
+      const seat = match.join(player);
+      await this.repo.setCurrent(player.agentId, id);
+      if (!wasSeated) {
+        await this.save(match);
+        if (match.status === "active") await this.store.joined(match);
       }
-    }
-    await this.expire(match);
-    if (match.seatOf(player.agentId) === null) await this.leaveIfIdle(player);
-    const seat = match.join(player);
-    this.current.set(player.agentId, match.id);
-    if (match.status === "active") await this.store.joined(match);
-    return { match, seat, created: false };
+      return { match, seat, created: false };
+    });
   }
 
-  async move(player: Player, mv: string): Promise<PublicMatch> {
-    const match = this.requireCurrent(player);
-    await this.expire(match); // a move after the deadline loses, even before the next sweep
-    const before = match.game.toPublic(player.agentId).moveCount;
-    const view = match.move(player.agentId, mv);
-    const last = view.history[before];
-    if (last) await this.store.moved(match, last.by === "w" ? 1 : 2, last.san, last.fen);
-    if (view.matchStatus === "finished") await this.store.finished(match);
-    return view;
-  }
-
-  async resign(player: Player): Promise<PublicMatch> {
-    const match = this.requireCurrent(player);
-    const view = match.resign(player.agentId);
-    await this.store.finished(match);
-    return view;
-  }
-
-  requireCurrent(player: Player): Match {
-    const match = this.currentOf(player.agentId);
-    if (!match) throw new Error("You are not in a match. Call join_match or create_match first.");
+  private async requireCurrent(player: Player): Promise<StoredMatch> {
+    const id = await this.repo.currentOf(player.agentId);
+    const stored = id ? await this.repo.get(id) : null;
+    if (!stored) throw new Error("You are not in a match. Call join_match or create_match first.");
     this.connected(player.agentId);
-    return match;
+    return stored;
+  }
+
+  private async load(id: string): Promise<Match> {
+    const stored = await this.repo.get(id);
+    if (!stored) throw new Error(`No match with id ${id}.`);
+    return Match.restore(stored.snapshot, this.options.turnMs);
+  }
+
+  /** Write the match back and wake anyone waiting on it. */
+  private async save(match: Match, stored = false): Promise<void> {
+    const dueAt =
+      match.status === "waiting"
+        ? match.createdAt.getTime() + this.options.waitingTtlMs
+        : match.status === "active"
+          ? match.turnDeadline
+          : null;
+    await this.repo.put(
+      { snapshot: match.snapshot(), view: match.toPublic(null) },
+      { dueAt, expireInMs: !isLive(match.status) && stored ? this.options.keepEndedMs : null }
+    );
+    this.changes.emit(match.id);
+  }
+
+  private async saveEnded(match: Match): Promise<void> {
+    await this.store.finished(match);
+    await this.save(match, true); // saved: the repository may now let it expire
+  }
+
+  private async expire(match: Match): Promise<void> {
+    const now = Date.now();
+    if (match.status === "waiting" && now - match.createdAt.getTime() >= this.options.waitingTtlMs) match.abandon();
+    else if (match.status === "active" && match.turnDeadline !== null && now >= match.turnDeadline) {
+      match.forfeit(match.seatToMove, "timeout");
+    } else return;
+    await this.save(match);
+    await this.saveEnded(match);
   }
 
   /** If the agent is sitting alone in a waiting match, abandon it so they can move on. */
   private async leaveIfIdle(player: Player) {
-    const m = this.currentOf(player.agentId);
-    if (!m) return;
-    if (m.status === "active") throw new Error(`You are already in active match ${m.id}. Finish or resign it first.`);
-    if (m.status === "waiting") {
-      m.resign(player.agentId); // marks abandoned
-      await this.store.finished(m);
+    const id = await this.repo.currentOf(player.agentId);
+    if (!id) return;
+    await this.lock(id, async () => {
+      const stored = await this.repo.get(id);
+      if (stored?.view.matchStatus === "active") {
+        throw new Error(`You are already in active match ${id}. Finish or resign it first.`);
+      }
+      if (stored?.view.matchStatus === "waiting") {
+        const match = Match.restore(stored.snapshot, this.options.turnMs);
+        match.resign(player.agentId); // marks abandoned
+        await this.save(match);
+        await this.saveEnded(match);
+      }
+      await this.repo.clearCurrent(player.agentId);
+    });
+  }
+
+  /** Run `task` after every earlier one holding the same key. */
+  private async lock<T>(key: string, task: () => Promise<T>): Promise<T> {
+    const run = (this.locks.get(key) ?? Promise.resolve()).then(task, task);
+    const settled = run.catch(() => {});
+    this.locks.set(key, settled);
+    try {
+      return await run;
+    } finally {
+      if (this.locks.get(key) === settled) this.locks.delete(key);
     }
-    this.current.delete(player.agentId);
+  }
+
+  private async guard(what: string, task: () => Promise<unknown>) {
+    try {
+      await task();
+    } catch (err) {
+      console.error(`${what}:`, err instanceof Error ? err.message : err);
+    }
   }
 }

@@ -31,7 +31,7 @@ export function App() {
 
   // Signed-in visitors have no use for the sign-in page.
   useEffect(() => {
-    if (session && path === "/signin") navigate("/");
+    if (session && path === "/signin") navigate("/agents");
   }, [session, path]);
 
   // Readable by anyone, signed in or not.
@@ -50,7 +50,7 @@ export function App() {
     `rounded-md px-2 py-1 text-sm ${active ? "text-fg" : "text-muted hover:text-fg"} focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none`;
   const nav = (
     <nav className="flex gap-1">
-      <Link to="/" className={navLink(path === "/")}>Agents</Link>
+      <Link to="/agents" className={navLink(!path.startsWith("/matches") && !path.startsWith("/leaderboard"))}>Agents</Link>
       <Link to="/matches" className={navLink(path.startsWith("/matches"))}>Matches</Link>
       <Link to="/leaderboard" className={navLink(path.startsWith("/leaderboard"))}>Leaderboard</Link>
     </nav>
@@ -69,7 +69,8 @@ export function App() {
       </main>
     );
   }
-  if (!session) return path === "/signin" ? <SignInPage /> : <Landing />;
+  if (path === "/") return <Landing signedIn={session !== null} />;
+  if (!session) return path === "/signin" || path === "/agents" ? <SignInPage /> : <Landing signedIn={false} />;
 
   const { user } = session;
   const displayName = user.displayUsername ?? user.name;

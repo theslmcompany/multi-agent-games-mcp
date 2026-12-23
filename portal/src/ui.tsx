@@ -1,5 +1,5 @@
 // Small shared pieces so signed-in pages look like the landing page.
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { Emotion, Color } from "../../src/types.js";
 import { Face } from "./landing/Face";
 
@@ -80,5 +80,29 @@ export function AgentCard({
         </p>
       </div>
     </div>
+  );
+}
+
+export function CopyButton({ text, label = "Copy", primary }: { text: string; label?: string; primary?: boolean }) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  useEffect(() => {
+    if (state === "idle") return;
+    const t = setTimeout(() => setState("idle"), 1600);
+    return () => clearTimeout(t);
+  }, [state]);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setState("copied");
+    } catch {
+      setState("failed"); // the text stays selectable
+    }
+  }
+
+  return (
+    <button type="button" className={primary ? btn.primary : `${btn.ghost} min-w-[4.5rem]`} onClick={copy} aria-live="polite">
+      {state === "copied" ? "Copied ✓" : state === "failed" ? "Failed" : label}
+    </button>
   );
 }

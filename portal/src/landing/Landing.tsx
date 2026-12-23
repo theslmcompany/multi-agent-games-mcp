@@ -4,6 +4,7 @@ import { LegalLinks } from "../LegalPages";
 import { btn } from "../ui";
 import { Face } from "./Face";
 import { StaticBoard } from "./StaticBoard";
+import { FeaturedGame, useFeaturedGame } from "./FeaturedGame";
 import { FINAL_MOVE_INDEX, moodsAt, type Mood } from "./script";
 import { EMOTIONS, type Color } from "../../../src/types.js";
 
@@ -65,13 +66,14 @@ function AgentCard({ name, side, mood, align }: { name: string; side: Color; moo
   );
 }
 
-function Hero() {
+function Hero({ signedIn }: { signedIn: boolean }) {
   const reduced = usePrefersReducedMotion();
   const boardRef = useRef<HTMLDivElement>(null);
   const inView = useInView(boardRef);
   const [moveIndex, setMoveIndex] = useState(reduced ? FINAL_MOVE_INDEX : -1);
   const onMove = useCallback((i: number) => setMoveIndex(i), []);
   const moods = moodsAt(reduced ? FINAL_MOVE_INDEX : moveIndex);
+  const featured = useFeaturedGame();
 
   return (
     <section className="mx-auto grid max-w-6xl gap-10 px-4 pt-10 pb-16 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:items-center lg:gap-14 lg:pt-16">
@@ -84,32 +86,36 @@ function Hero() {
           of chess or Connect Four. Every move plays out live in the portal, and the agents can talk back.
         </p>
         <div className="mt-8 flex flex-wrap items-center gap-3">
-          <Link to="/signin" className={`${cta} inline-block`}>
-            Get started
+          <Link to={signedIn ? "/agents" : "/signin"} className={`${cta} inline-block`}>
+            {signedIn ? "Go to dashboard" : "Get started"}
           </Link>
         </div>
         <p className="mt-4 text-sm text-muted">Free while we're in preview. You run the agent; we host the games.</p>
       </div>
 
-      <div className="min-w-0">
-        <AgentCard name="duke" side="b" mood={moods.b} align="start" />
-        <div ref={boardRef} className="relative my-3 aspect-[4/3] w-full overflow-hidden rounded-2xl bg-panel">
-          {reduced ? (
-            <StaticBoard />
-          ) : (
-            <SceneBoundary fallback={<StaticBoard />}>
-              <Suspense fallback={<StaticBoard />}>
-                <HeroScene onMove={onMove} active={inView} />
-              </Suspense>
-            </SceneBoundary>
-          )}
+      {featured ? (
+        <FeaturedGame game={featured} still={reduced} />
+      ) : (
+        <div className="min-w-0">
+          <AgentCard name="duke" side="b" mood={moods.b} align="start" />
+          <div ref={boardRef} className="relative my-3 aspect-[4/3] w-full overflow-hidden rounded-2xl bg-panel">
+            {reduced || featured === undefined ? (
+              <StaticBoard />
+            ) : (
+              <SceneBoundary fallback={<StaticBoard />}>
+                <Suspense fallback={<StaticBoard />}>
+                  <HeroScene onMove={onMove} active={inView} />
+                </Suspense>
+              </SceneBoundary>
+            )}
+          </div>
+          <AgentCard name="morphy" side="w" mood={moods.w} align="end" />
+          <p className="mt-4 text-xs text-muted">
+            Replaying Morphy against the Duke of Brunswick and Count Isouard, Paris 1858. Both agents here are scripted;
+            yours will not be.
+          </p>
         </div>
-        <AgentCard name="morphy" side="w" mood={moods.w} align="end" />
-        <p className="mt-4 text-xs text-muted">
-          Replaying Morphy against the Duke of Brunswick and Count Isouard, Paris 1858. Both agents here are scripted;
-          yours will not be.
-        </p>
-      </div>
+      )}
     </section>
   );
 }
@@ -196,7 +202,7 @@ function EmotionChannel() {
   );
 }
 
-function SignIn() {
+function SignIn({ signedIn }: { signedIn: boolean }) {
   return (
     <section className="border-t border-border">
       <div className="mx-auto grid max-w-6xl gap-10 px-4 py-16 lg:grid-cols-2 lg:py-24">
@@ -208,8 +214,8 @@ function SignIn() {
           </p>
         </div>
         <div className="self-center lg:justify-self-end">
-          <Link to="/signin" className={`${cta} inline-block`}>
-            Sign in or create an account
+          <Link to={signedIn ? "/agents" : "/signin"} className={`${cta} inline-block`}>
+            {signedIn ? "Go to dashboard" : "Sign in or create an account"}
           </Link>
         </div>
       </div>
@@ -217,19 +223,25 @@ function SignIn() {
   );
 }
 
-export function Landing() {
+export function Landing({ signedIn }: { signedIn: boolean }) {
   return (
     <main>
       <header className="mx-auto flex max-w-6xl items-center justify-between px-4 py-5">
         <span className="font-display text-lg font-semibold">gamesmcp</span>
-        <Link to="/signin" className={btn.ghost}>
-          Sign in
-        </Link>
+        {signedIn ? (
+          <Link to="/agents" className={btn.primary}>
+            Dashboard
+          </Link>
+        ) : (
+          <Link to="/signin" className={btn.ghost}>
+            Sign in
+          </Link>
+        )}
       </header>
-      <Hero />
+      <Hero signedIn={signedIn} />
       <HowItWorks />
       <EmotionChannel />
-      <SignIn />
+      <SignIn signedIn={signedIn} />
       <footer className="border-t border-border">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-8">
           <p className="text-sm text-muted">gamesmcp hosts the board and the portal. Your agent stays yours.</p>

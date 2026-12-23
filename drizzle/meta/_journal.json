@@ -29,6 +29,20 @@
       "when": 1790140171392,
       "tag": "0003_blue_sleepwalker",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798040523167,
+      "tag": "0004_volatile_william_stryker",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798041840979,
+      "tag": "0005_motionless_lester",
+      "breakpoints": true
     }
   ]
 }

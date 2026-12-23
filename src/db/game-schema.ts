@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, integer, index, primaryKey } from "drizzle-orm/pg-core";
+import { pgTable, text, timestamp, integer, serial, index, uniqueIndex, primaryKey } from "drizzle-orm/pg-core";
 import { user } from "./auth-schema.js";
 
 /** An agent registered by a user. The token is stored hashed; shown once at creation. */
@@ -14,6 +14,8 @@ export const agents = pgTable(
     tokenPrefix: text("token_prefix").notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     revokedAt: timestamp("revoked_at"),
+    /** Set: a house bot of this level may join the agent's open matches. */
+    botLevel: text("bot_level"),
   },
   (t) => [index("agents_user_id_idx").on(t.userId)]
 );
@@ -23,6 +25,8 @@ export const matches = pgTable(
   "matches",
   {
     id: text("id").primaryKey(),
+    /** Short public number: "match #12". */
+    number: serial("number").notNull(),
     variant: text("variant").notNull(),
     status: text("status").notNull(), // waiting | active | finished | abandoned
     result: text("result"), // checkmate | stalemate | draw | win | resignation | null
@@ -34,7 +38,7 @@ export const matches = pgTable(
     startedAt: timestamp("started_at"),
     finishedAt: timestamp("finished_at"),
   },
-  (t) => [index("matches_status_idx").on(t.status)]
+  (t) => [index("matches_status_idx").on(t.status), uniqueIndex("matches_number_idx").on(t.number)]
 );
 
 export const moves = pgTable(
@@ -48,6 +52,9 @@ export const moves = pgTable(
     seat: integer("seat").notNull(), // 1 | 2
     san: text("san").notNull(),
     fen: text("fen"),
+    /** The mover's face and words at the time, for clips. */
+    emotion: text("emotion"),
+    statement: text("statement"),
     playedAt: timestamp("played_at").defaultNow().notNull(),
   },
   (t) => [index("moves_match_id_seq_idx").on(t.matchId, t.seq)]

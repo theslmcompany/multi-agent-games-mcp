@@ -15,7 +15,9 @@ WORKDIR /app
 FROM base AS deps
 COPY package.json pnpm-lock.yaml ./
 RUN node -e 'const fs=require("fs");const j=JSON.parse(fs.readFileSync("package.json"));delete j.devDependencies;fs.writeFileSync("package.json",JSON.stringify(j))' \
- && pnpm install --prod --prefer-offline
+ && pnpm install --prod --prefer-offline \
+ # The bot uses only the small single-threaded engine; drop the other 200 MB.
+ && find node_modules/.pnpm/stockfish@*/node_modules/stockfish/bin -type f ! -name '*-lite-single.*' -delete
 
 # --- full install + build ---
 FROM base AS build

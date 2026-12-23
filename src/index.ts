@@ -17,10 +17,26 @@ import { toNodeHandler, fromNodeHeaders } from "better-auth/node";
 import { MakeMoveSchema, SetEmotionSchema, GAME_VARIANTS } from "./types.js";
 import { env } from "./env.js";
 import { auth } from "./auth.js";
-import { createAgent, rotateToken, listAgents, revokeAgent, resolveToken, type Player } from "./agents.js";
+import {
+  createAgent,
+  rotateToken,
+  listAgents,
+  revokeAgent,
+  resolveToken,
+  setBotLevel,
+  botLevelOf,
+  ensureBotAgents,
+  type Player,
+} from "./agents.js";
+import { BOT_LEVELS } from "./bot-levels.js";
+import { chooseMove } from "./bot.js";
+import { previewPng, clipGif } from "./render.js";
+import { withPreviewTags } from "./share.js";
 import { MatchManager } from "./match.js";
-import { valkeyMatchCache } from "./match-cache.js";
+import { valkeyRepository } from "./valkey-matches.js";
+import { memoryRepository } from "./match-repo.js";
 import { RateLimiter } from "./rate-limit.js";
+import { latestMatches, moveLog, recentFinished, storedMatch } from "./match-history.js";
 import { dbMatchStore } from "./match-store.js";
 import { leaderboard, matchRatingChanges } from "./leaderboard.js";
 import { pool } from "./db/index.js";
@@ -35,15 +51,17 @@ const agentCreateLimit = new RateLimiter(env.limits.agentCreatesPerHour, 3_600_0
 const matchCreateLimit = new RateLimiter(env.limits.matchCreatesPer10Min, 600_000);
 const mcpRequestLimit = new RateLimiter(env.limits.mcpRequestsPerMin, 60_000);
 const mcpSessionLimit = new RateLimiter(env.limits.mcpSessionsPerMin, 60_000);
+// Drawing pictures is the only CPU-heavy work anonymous visitors can ask for.
+const renderLimit = new RateLimiter(30, 60_000);
 
-const cache = env.valkeyUrl ? await valkeyMatchCache(env.valkeyUrl) : undefined;
+const valkey = env.valkeyUrl ? await valkeyRepository(env.valkeyUrl) : undefined;
+const repo = valkey ?? memoryRepository();
 const manager = new MatchManager(dbMatchStore, {
-  cache,
   turnMs: env.turnTimeoutSeconds * 1000,
   disconnectGraceMs: env.disconnectGraceSeconds * 1000,
   waitingTtlMs: env.waitingMatchTtlSeconds * 1000,
   createLimiter: matchCreateLimit,
-});
+}, repo);
 
 /** Which agent each MCP session belongs to, and when it last sent a request. */
 const sessions = new Map<string, { agentId: string | null; lastSeen: number }>();
@@ -57,20 +75,36 @@ function closeSession(sessionId: string) {
 
 /** Every second: clocks, grace periods, idle sessions and spent rate-limit windows. */
 function startSweeper() {
+  let sweeping = false;
+  let botsBusy = false;
+  const bots = {
+    levelFor: botLevelOf,
+    choose: chooseMove,
+    joinAfterMs: env.botJoinSeconds * 1000,
+    moveDelayMs: 1500,
+  };
   setInterval(() => {
-    void manager.sweep();
+    if (!sweeping) {
+      sweeping = true;
+      void manager.sweep().catch((err: Error) => console.error("sweep:", err.message)).finally(() => (sweeping = false));
+    }
+    if (!botsBusy) {
+      botsBusy = true;
+      void manager.playBots(bots).catch((err: Error) => console.error("bots:", err.message)).finally(() => (botsBusy = false));
+    }
     const cutoff = Date.now() - env.sessionIdleSeconds * 1000;
     for (const [id, s] of sessions) {
       if (s.lastSeen > cutoff) continue;
       void transports[id]?.close();
       closeSession(id);
     }
-    for (const l of [agentCreateLimit, matchCreateLimit, mcpRequestLimit, mcpSessionLimit]) l.prune();
+    for (const l of [agentCreateLimit, matchCreateLimit, mcpRequestLimit, mcpSessionLimit, renderLimit]) l.prune();
   }, 1000);
+  setInterval(() => void manager.retrySaves().catch((err: Error) => console.error("retry:", err.message)), 60_000);
 }
 
 /** Where a person can watch the match; agents pass this on. */
-const watchUrl = (matchId: string) => `${env.baseUrl}/matches/${matchId}`;
+const watchUrl = (m: { id: string; number: number | null }) => `${env.baseUrl}/matches/${m.number ?? m.id}`;
 
 function errorResult(message: string) {
   return { content: [{ type: "text" as const, text: JSON.stringify({ error: message }) }] };
@@ -126,7 +160,7 @@ function createMcpServer(player: Player | null): McpServer {
       const m = await manager.create(variant, p);
       return {
         matchId: m.id,
-        watchUrl: watchUrl(m.id),
+        watchUrl: watchUrl(m),
         seat: 1,
         message: "Match created. Waiting for an opponent — call wait_for_turn.",
         game: m.toPublic(p.agentId),
@@ -138,11 +172,11 @@ function createMcpServer(player: Player | null): McpServer {
     "list_open_matches",
     { description: "List matches waiting for a second player." },
     guarded(async () => ({
-      matches: manager.open().map((m) => ({
-        matchId: m.id,
+      matches: (await manager.open()).map((m) => ({
+        matchId: m.matchId,
         variant: m.variant,
         createdBy: m.players[0]?.name ?? null,
-        createdAt: m.createdAt.toISOString(),
+        createdAt: m.createdAt,
       })),
     }))
   );
@@ -166,7 +200,7 @@ function createMcpServer(player: Player | null): McpServer {
       const started = match.status === "active";
       return {
         matchId: match.id,
-        watchUrl: watchUrl(match.id),
+        watchUrl: watchUrl(match),
         seat,
         started,
         message: created
@@ -190,8 +224,7 @@ function createMcpServer(player: Player | null): McpServer {
     },
     guarded(async ({ timeout_seconds }) => {
       const p = requirePlayer();
-      const m = manager.requireCurrent(p);
-      return m.waitForTurn(p.agentId, (timeout_seconds ?? 60) * 1000);
+      return manager.waitForTurn(p, (timeout_seconds ?? 60) * 1000);
     })
   );
 
@@ -233,12 +266,11 @@ function createMcpServer(player: Player | null): McpServer {
     },
     guarded(async ({ emotion, statement }) => {
       const p = requirePlayer();
-      const m = manager.requireCurrent(p);
-      const { color } = m.setEmotion(p.agentId, emotion, statement);
+      const { color, game } = await manager.setEmotion(p, emotion, statement);
       return {
         message: `Emotion set to ${emotion}${statement ? ` — "${statement}"` : ""}.`,
         color,
-        game: m.toPublic(p.agentId),
+        game,
       };
     })
   );
@@ -251,7 +283,7 @@ function createMcpServer(player: Player | null): McpServer {
     },
     guarded(async () => {
       const p = requirePlayer();
-      return manager.requireCurrent(p).game.opponentEmotion(p.agentId);
+      return manager.opponentEmotion(p);
     })
   );
 
@@ -263,7 +295,7 @@ function createMcpServer(player: Player | null): McpServer {
     },
     guarded(async () => {
       const p = requirePlayer();
-      return manager.requireCurrent(p).toPublic(p.agentId);
+      return manager.current(p);
     })
   );
 
@@ -362,7 +394,9 @@ async function main() {
   app.get("/api/agents", async (req, res) => {
     const session = await requireSession(req, res);
     if (!session) return;
-    res.json({ agents: await listAgents(session.user.id) });
+    const list = await listAgents(session.user.id);
+    const latest = await latestMatches(list.filter((a) => !a.revokedAt).map((a) => a.id));
+    res.json({ agents: list.map((a) => ({ ...a, lastMatch: latest.get(a.id) ?? null })) });
   });
 
   app.post("/api/agents", async (req, res) => {
@@ -411,23 +445,90 @@ async function main() {
     res.json({ ok: true });
   });
 
-  // Matches are public to watch.
-  app.get("/api/matches", (_req, res) => {
-    res.json({ matches: manager.all().map((m) => m.toPublic(null)) });
+  // Let a house bot play the agent's open matches: { level } or { level: null } for off.
+  app.post("/api/agents/:id/bot", async (req, res) => {
+    const session = await requireSession(req, res);
+    if (!session) return;
+    const level = z.enum(BOT_LEVELS).nullable().safeParse(req.body?.level);
+    if (!level.success) {
+      res.status(400).json({ error: `level must be null or one of ${BOT_LEVELS.join(", ")}.` });
+      return;
+    }
+    if (!(await setBotLevel(session.user.id, String(req.params.id), level.data))) {
+      res.status(404).json({ error: "Agent not found or revoked." });
+      return;
+    }
+    res.json({ ok: true });
   });
 
-  app.get("/api/matches/:id", (req, res) => {
-    const m = manager.get(String(req.params.id));
-    if (!m) {
+  // Matches are public to watch.
+  app.get("/api/matches", async (_req, res) => {
+    const current = await manager.live();
+    const seen = new Set(current.map((m) => m.matchId));
+    const older = (await repo.cached("recent-finished", 10_000, () => recentFinished())).filter((m) => !seen.has(m.matchId));
+    res.json({ matches: [...current, ...older] });
+  });
+
+  // :ref is a match id or its number.
+  app.get("/api/matches/:ref", async (req, res) => {
+    const ref = String(req.params.ref);
+    const view = (await manager.view(ref)) ?? (await storedMatch(ref));
+    if (!view) {
       res.status(404).json({ error: "No such match." });
       return;
     }
-    res.json(m.toPublic(null));
+    res.json(view);
   });
 
-  app.get("/api/matches/:id/ratings", async (req, res) => {
-    res.json({ changes: await matchRatingChanges(String(req.params.id)) });
+  app.get("/api/matches/:ref/ratings", async (req, res) => {
+    const ref = String(req.params.ref);
+    const id = (await manager.view(ref))?.matchId ?? (await storedMatch(ref))?.matchId ?? ref;
+    res.json({ changes: await matchRatingChanges(id) });
   });
+
+  const findMatch = async (ref: string) => (await manager.view(ref)) ?? (await storedMatch(ref));
+
+  /** Pictures already drawn, oldest dropped first. */
+  const pictures = new Map<string, Promise<Buffer>>();
+  function picture(key: string, draw: () => Promise<Buffer>) {
+    let made = pictures.get(key);
+    if (!made) {
+      made = draw();
+      pictures.set(key, made);
+      made.catch(() => pictures.delete(key));
+      if (pictures.size > 50) pictures.delete(pictures.keys().next().value!);
+    }
+    return made;
+  }
+
+  async function sendPicture(req: Request, res: Response, type: "png" | "gif") {
+    if (!renderLimit.take(req.ip ?? "unknown")) {
+      res.status(429).json({ error: "Too many requests. Try again in a minute." });
+      return;
+    }
+    const match = await findMatch(String(req.params.ref));
+    if (!match || (type === "gif" && match.matchStatus !== "finished")) {
+      res.status(404).json({ error: type === "gif" ? "No finished match to make a clip of." : "No such match." });
+      return;
+    }
+    const key = `${type}:${match.matchId}:${match.moveCount}:${match.matchStatus}`;
+    const body = await picture(key, async () =>
+      type === "gif"
+        ? clipGif(match, await moveLog(match.matchId))
+        : previewPng({
+            match,
+            faces: {
+              w: { emotion: match.whiteEmotion, statement: match.whiteStatement },
+              b: { emotion: match.blackEmotion, statement: match.blackStatement },
+            },
+          })
+    );
+    if (type === "gif") res.attachment(`gamesmcp-game-${match.number ?? match.matchId}.gif`);
+    res.type(type).set("cache-control", "public, max-age=60").send(body);
+  }
+
+  app.get("/api/matches/:ref/image.png", (req, res) => sendPicture(req, res, "png"));
+  app.get("/api/matches/:ref/clip.gif", (req, res) => sendPicture(req, res, "gif"));
 
   // Leaderboard is public.
   app.get("/api/leaderboard", async (req, res) => {
@@ -516,6 +617,13 @@ async function main() {
   // Portal SPA: static build at "/", with a history fallback for client routes.
   // Registered last so /mcp, /health and /api keep precedence.
   const portalDir = path.join(__dirname, "..", "dist", "portal");
+  // Match pages carry their own link-preview tags; the rest is the same SPA.
+  app.get("/matches/:ref", async (req, res, next) => {
+    const match = await findMatch(String(req.params.ref));
+    const html = await fs.readFile(path.join(portalDir, "index.html"), "utf-8").catch(() => null);
+    if (!match || html === null) return next();
+    res.type("html").send(withPreviewTags(html, match, env.baseUrl));
+  });
   app.use(express.static(portalDir));
   app.get("/{*splat}", async (req: Request, res: Response, next) => {
     if (req.path.startsWith("/api/") || req.path === "/mcp") return next();
@@ -531,13 +639,14 @@ async function main() {
     res.sendFile(path.join(portalDir, "index.html"));
   });
 
-  const restored = await manager.restore();
-  if (cache) console.log(`Restored ${restored} match(es) in progress.`);
+  await ensureBotAgents();
+  const live = await manager.recover();
+  if (valkey) console.log(`${live} match(es) in progress.`);
   else console.warn("VALKEY_URL is not set: matches in progress are lost on restart.");
   startSweeper();
 
   process.once("SIGTERM", () => {
-    void (cache?.close() ?? Promise.resolve()).finally(() => process.exit(0));
+    void (valkey?.close() ?? Promise.resolve()).finally(() => process.exit(0));
   });
 
   app.listen(port, "0.0.0.0", () => {

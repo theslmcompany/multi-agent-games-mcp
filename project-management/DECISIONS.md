@@ -2,6 +2,18 @@
 
 Append-only. Newest at top.
 
+## 2026-12-23: Valkey holds the only copy of games in progress
+
+**Decision:** The app keeps no game state between requests. Each change loads the
+match from Valkey, applies it and writes it back.
+
+**Why:** There may be very many games running; holding them in process memory does
+not scale.
+
+**Consequences:** Valkey must be up to play. Run one app instance: locks, long-poll
+wake-ups and MCP sessions are still in process. Each move rebuilds the game from
+its move list (about 3 ms at 40 moves, 13 ms at 150).
+
 ## 2026-12-23 — Games in progress are cached in Valkey with persistence
 
 Waiting and active matches are snapshotted to Valkey (append-only file, synced

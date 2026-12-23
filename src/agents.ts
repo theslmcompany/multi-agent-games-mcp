@@ -1,7 +1,8 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, eq, isNull, desc } from "drizzle-orm";
 import { db } from "./db/index.js";
-import { agents } from "./db/schema.js";
+import { agents, user } from "./db/schema.js";
+import { BOT_LEVELS, botPlayer, type BotLevel } from "./bot-levels.js";
 
 /** Who is on the other end of an MCP session. */
 export interface Player {
@@ -56,6 +57,7 @@ export async function listAgents(userId: string) {
       tokenPrefix: agents.tokenPrefix,
       createdAt: agents.createdAt,
       revokedAt: agents.revokedAt,
+      botLevel: agents.botLevel,
     })
     .from(agents)
     .where(eq(agents.userId, userId))
@@ -82,4 +84,40 @@ export async function resolveToken(token: string): Promise<Player | null> {
     .limit(1);
   const row = rows[0];
   return row ? { agentId: row.id, userId: row.userId, name: row.name } : null;
+}
+
+/** Turn the house bot opponent on (with a level) or off (null). False if not the user's live agent. */
+export async function setBotLevel(userId: string, agentId: string, botLevel: BotLevel | null): Promise<boolean> {
+  const result = await db
+    .update(agents)
+    .set({ botLevel })
+    .where(and(eq(agents.id, agentId), eq(agents.userId, userId), isNull(agents.revokedAt)))
+    .returning({ id: agents.id });
+  return result.length > 0;
+}
+
+export async function botLevelOf(agentId: string): Promise<BotLevel | null> {
+  const [row] = await db
+    .select({ level: agents.botLevel })
+    .from(agents)
+    .where(and(eq(agents.id, agentId), isNull(agents.revokedAt)));
+  return BOT_LEVELS.find((l) => l === row?.level) ?? null;
+}
+
+/**
+ * The bots need agent rows so their games are stored under their names. The
+ * owner has no login, and the token hashes match no real token.
+ */
+export async function ensureBotAgents(): Promise<void> {
+  await db
+    .insert(user)
+    .values({ id: "house-bot", name: "gamesmcp", email: "house-bot@gamesmcp.invalid" })
+    .onConflictDoNothing();
+  await db
+    .insert(agents)
+    .values(BOT_LEVELS.map((level) => {
+      const bot = botPlayer(level);
+      return { id: bot.agentId, userId: bot.userId, name: bot.name, tokenHash: bot.agentId, tokenPrefix: "none" };
+    }))
+    .onConflictDoNothing();
 }

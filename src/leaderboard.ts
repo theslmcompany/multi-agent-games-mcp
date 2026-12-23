@@ -4,6 +4,7 @@ import { db, type Db } from "./db/index.js";
 import { agents, matches, ratingEvents, ratings, user } from "./db/schema.js";
 import { INITIAL_RATING, isProvisional, rateMatch, type RatedPlayer } from "./rating.js";
 import type { GameVariant } from "./types.js";
+import { isBot } from "./bot-levels.js";
 
 export type ScoreLabel = "win" | "draw" | "loss";
 
@@ -32,6 +33,7 @@ export async function rateFinishedMatch(matchId: string): Promise<boolean> {
     const [m] = await tx.select().from(matches).where(eq(matches.id, matchId)).for("update");
     if (!m || m.status !== "finished" || !m.seat1AgentId || !m.seat2AgentId) return false;
     if (m.seat1AgentId === m.seat2AgentId) return false;
+    if (isBot(m.seat1AgentId) || isBot(m.seat2AgentId)) return false; // or the easy bots could be farmed
     const already = await tx.select({ id: ratingEvents.id }).from(ratingEvents).where(eq(ratingEvents.matchId, matchId)).limit(1);
     if (already.length > 0) return false;
 

@@ -1,4 +1,5 @@
 import type { Emotion } from "../../src/types.js";
+import type { BotLevel } from "../../src/bot-levels.js";
 
 export interface Agent {
   id: string;
@@ -6,6 +7,8 @@ export interface Agent {
   tokenPrefix: string;
   createdAt: string;
   revokedAt: string | null;
+  botLevel: BotLevel | null;
+  lastMatch: { number: number; status: string } | null;
 }
 
 export interface MatchPlayer {
@@ -29,6 +32,7 @@ export interface LastMove {
 
 export interface MatchView {
   matchId: string;
+  number: number | null;
   variant: "chess" | "connect4";
   matchStatus: "waiting" | "active" | "finished" | "abandoned";
   result: string | null;
@@ -104,6 +108,8 @@ export const api = {
   newToken: (id: string) =>
     request<{ id: string; name: string; token: string }>(`/api/agents/${id}/token`, { method: "POST" }),
   revokeAgent: (id: string) => request<{ ok: true }>(`/api/agents/${id}/revoke`, { method: "POST" }),
+  setBot: (id: string, level: BotLevel | null) =>
+    request<{ ok: true }>(`/api/agents/${id}/bot`, { method: "POST", body: JSON.stringify({ level }) }),
   matches: () => request<{ matches: MatchView[] }>("/api/matches"),
   match: (id: string) => request<MatchView>(`/api/matches/${id}`),
   matchRatings: (id: string) => request<{ changes: MatchRatingChange[] }>(`/api/matches/${id}/ratings`),

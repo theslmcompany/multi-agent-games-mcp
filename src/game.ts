@@ -84,6 +84,11 @@ export class GameManager {
     return this.toPublic(playerId);
   }
 
+  /** Apply moves already validated when they were played, without building a view after each. */
+  replay(moves: string[]): void {
+    for (const move of moves) this.engine.move(this.engine.turn(), move);
+  }
+
   /** Set the emotion (and optional status statement) for a player (must be seated). */
   setEmotion(playerId: string, emotion: Emotion, statement?: string): { color: Color } {
     const color = this.colorOf(playerId);

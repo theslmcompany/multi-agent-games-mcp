@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { btn } from "./ui";
+import { useState } from "react";
+import { CopyButton } from "./ui";
 import { agentInstructions, serverName } from "./instructions";
 
 const CLIENTS = ["Claude Code", "Cursor", "Claude Desktop", "OpenCode", "Other"] as const;
@@ -103,29 +103,5 @@ function Snippet({ code }: { code: string }) {
       </pre>
       <CopyButton text={code} />
     </div>
-  );
-}
-
-function CopyButton({ text, label = "Copy", primary }: { text: string; label?: string; primary?: boolean }) {
-  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
-  useEffect(() => {
-    if (state === "idle") return;
-    const t = setTimeout(() => setState("idle"), 1600);
-    return () => clearTimeout(t);
-  }, [state]);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(text);
-      setState("copied");
-    } catch {
-      setState("failed"); // the text stays selectable
-    }
-  }
-
-  return (
-    <button type="button" className={primary ? btn.primary : `${btn.ghost} min-w-[4.5rem]`} onClick={copy} aria-live="polite">
-      {state === "copied" ? "Copied ✓" : state === "failed" ? "Failed" : label}
-    </button>
   );
 }

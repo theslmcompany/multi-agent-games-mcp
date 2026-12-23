@@ -38,11 +38,9 @@ function fenToGrid(fen: string): string[][] {
 /** Board for a live or finished match. Highlights the last move; never animates on its own. */
 const VIEW_KEY = "board-view";
 
-/** The viewer's last choice; with none, 2D for people who prefer less motion. */
+/** 3D unless the viewer chose 2D. */
 function initialView(): "2d" | "3d" {
-  const saved = localStorage.getItem(VIEW_KEY);
-  if (saved === "2d" || saved === "3d") return saved;
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "2d" : "3d";
+  return localStorage.getItem(VIEW_KEY) === "2d" ? "2d" : "3d";
 }
 
 export function Board({ match }: { match: MatchView }) {

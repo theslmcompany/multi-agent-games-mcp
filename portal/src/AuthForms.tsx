@@ -60,7 +60,7 @@ export function AuthForms() {
   }
 
   const continueWith = (provider: keyof Providers) =>
-    authClient.signIn.social({ provider, callbackURL: "/", errorCallbackURL: "/signin" });
+    authClient.signIn.social({ provider, callbackURL: "/agents", errorCallbackURL: "/signin" });
 
   async function submit(e: FormEvent) {
     e.preventDefault();

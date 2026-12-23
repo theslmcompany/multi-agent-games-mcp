@@ -1,77 +1,128 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MatchManager, noopStore, type MatchCache, type MatchSnapshot, type MatchStore } from "../src/match.js";
+import { MatchManager, noopStore, type MatchStore, type MatchOptions, type MatchSnapshot } from "../src/match.js";
+import { memoryRepository, type MatchRepository } from "../src/match-repo.js";
 import { RateLimiter } from "../src/rate-limit.js";
 
 const A = { agentId: "a", userId: "u1", name: "Alpha" };
 const B = { agentId: "b", userId: "u2", name: "Beta" };
-const options = { turnMs: 10_000, disconnectGraceMs: 3_000, waitingTtlMs: 60_000 };
+const C = { agentId: "c", userId: "u3", name: "Gamma" };
+const options = { turnMs: 10_000, disconnectGraceMs: 3_000, waitingTtlMs: 60_000, keepEndedMs: 5_000 };
 
-describe("match timers", () => {
-  let finished: string[];
-  let manager: MatchManager;
+let finished: string[];
+let repo: MatchRepository;
+let manager: MatchManager;
+let number: number;
 
-  beforeEach(() => {
-    vi.useFakeTimers();
-    finished = [];
-    const store: MatchStore = { ...noopStore, finished: async (m) => void finished.push(m.id) };
-    manager = new MatchManager(store, options);
+const store: MatchStore = {
+  ...noopStore,
+  created: async (m) => void (m.number = ++number),
+  finished: async (m) => void finished.push(m.id),
+};
+const make = (s: MatchStore = store, o: Partial<MatchOptions> = options, r = repo) => new MatchManager(s, o, r);
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  finished = [];
+  number = 0;
+  repo = memoryRepository();
+  manager = make();
+});
+afterEach(() => void vi.useRealTimers());
+
+async function start() {
+  const match = await manager.create("chess", A);
+  await manager.join(B, match.id);
+  return match.id;
+}
+const view = async (ref: string) => (await manager.view(ref))!;
+const after = async (ms: number) => {
+  vi.advanceTimersByTime(ms);
+  await manager.sweep();
+};
+
+describe("playing", () => {
+  it("pairs, plays to checkmate and finds the match by number", async () => {
+    const first = await manager.join(A);
+    expect(first).toMatchObject({ created: true, seat: 1 });
+    expect(await manager.open()).toHaveLength(1);
+    await expect(manager.move(A, "e4")).rejects.toThrow("Waiting for an opponent");
+    expect(await manager.join(B)).toMatchObject({ created: false, seat: 2 });
+    expect(await manager.join(B, first.match.id)).toMatchObject({ seat: 2 });
+    await expect(manager.join(C, first.match.id)).rejects.toThrow("cannot be joined");
+    await expect(manager.create("chess", A)).rejects.toThrow("already in active match");
+    for (const [p, mv] of [[A, "f3"], [B, "e5"], [A, "g4"], [B, "Qh4#"]] as const) await manager.move(p, mv);
+    expect(await view("1")).toMatchObject({ result: "checkmate", winnerSeat: 2, moveCount: 4 });
+    await expect(manager.create("chess", A)).resolves.toBeDefined();
   });
-  afterEach(() => void vi.useRealTimers());
 
-  async function start() {
-    const match = await manager.create("chess", A);
-    await manager.join(B, match.id);
-    return match;
-  }
-  const after = async (ms: number) => {
-    vi.advanceTimersByTime(ms);
-    await manager.sweep();
-  };
-
-  it("forfeits the seat to move when its clock runs out, once", async () => {
-    const match = await start();
-    await after(9_999);
-    expect(match.status).toBe("active");
-    await after(1);
-    expect(match.toPublic("b")).toMatchObject({ result: "timeout", winnerSeat: 2, status: "win", winner: "b" });
-    await after(10_000);
-    expect(finished).toEqual([match.id]);
-  });
-
-  it("restarts the clock on each move and reports the time left", async () => {
-    const match = await start();
-    await after(8_000);
-    expect(match.toPublic(null).turnSecondsLeft).toBe(2);
+  it("keeps matches only in the repository, so another manager carries on", async () => {
+    const id = await start();
     await manager.move(A, "e4");
-    expect(match.toPublic(null).turnSecondsLeft).toBe(10);
-    await after(10_000);
-    expect(match).toMatchObject({ result: "timeout", winnerSeat: 1 });
-    expect(match.toPublic(null).turnSecondsLeft).toBeNull();
+    await manager.setEmotion(B, "nervous", "hmm");
+    const other = make();
+    await other.move(B, "e5");
+    expect(await other.current(A)).toMatchObject({ moveCount: 2, yourTurn: true, yourSeat: 1, blackStatement: "hmm" });
+    expect(await other.opponentEmotion(A)).toMatchObject({ emotion: "nervous", opponent: "b" });
+    expect(await view(id)).toMatchObject({ moveCount: 2 });
   });
 
-  it("rejects a move sent after the deadline, even before a sweep", async () => {
-    const match = await start();
-    vi.advanceTimersByTime(10_000);
-    await expect(manager.move(A, "e4")).rejects.toThrow("finished");
-    expect(match).toMatchObject({ result: "timeout", winnerSeat: 2 });
+  it("applies moves sent at once in order", async () => {
+    const id = await start();
+    const results = await Promise.allSettled([manager.move(A, "e4"), manager.move(A, "d4")]);
+    expect(results.map((r) => r.status)).toEqual(["fulfilled", "rejected"]);
+    expect((await view(id)).history.map((h) => h.san)).toEqual(["e4"]);
   });
 
-  it("forfeits a seat that stays disconnected past the grace period", async () => {
-    const match = await start();
-    manager.disconnected("b");
-    await after(2_999);
-    expect(match.status).toBe("active");
+  it("wakes a waiting agent when it becomes its turn, or when the wait runs out", async () => {
+    await start();
+    const waiting = manager.waitForTurn(B, 5_000);
+    await manager.move(A, "e4");
+    await expect(waiting).resolves.toMatchObject({ yourTurn: true });
+    const idle = manager.waitForTurn(A, 2_000);
+    await vi.advanceTimersByTimeAsync(2_000);
+    await expect(idle).resolves.toMatchObject({ yourTurn: false });
+  });
+
+  it("limits how often one agent can create matches", async () => {
+    const limited = make(store, { createLimiter: new RateLimiter(1, 1000) });
+    await limited.create("chess", A);
+    await expect(limited.create("chess", A)).rejects.toThrow("Rate limit");
+    await expect(limited.create("chess", B)).resolves.toBeDefined();
+  });
+});
+
+describe("timers", () => {
+  it("forfeits the seat to move when its clock runs out, once", async () => {
+    const id = await start();
+    await after(9_999);
+    expect((await view(id)).matchStatus).toBe("active");
     await after(1);
-    expect(match).toMatchObject({ result: "disconnect", winnerSeat: 1 });
+    expect(await view(id)).toMatchObject({ result: "timeout", winnerSeat: 2, status: "win" });
+    await after(1_000);
+    expect(finished).toEqual([id]);
   });
 
-  it("forgives a seat that reconnects in time", async () => {
-    const match = await start();
+  it("restarts the clock on each move and rejects a late move before any sweep", async () => {
+    const id = await start();
+    vi.advanceTimersByTime(8_000);
+    expect((await view(id)).turnSecondsLeft).toBe(2);
+    await manager.move(A, "e4");
+    expect((await view(id)).turnSecondsLeft).toBe(10);
+    vi.advanceTimersByTime(10_000);
+    await expect(manager.move(B, "e5")).rejects.toThrow("finished");
+    expect(await view(id)).toMatchObject({ result: "timeout", winnerSeat: 1, turnSecondsLeft: null });
+  });
+
+  it("forfeits a disconnected seat after the grace period unless it returns", async () => {
+    const id = await start();
     manager.disconnected("b");
     await after(2_000);
     manager.connected("b");
     await after(2_000);
-    expect(match.status).toBe("active");
+    expect((await view(id)).matchStatus).toBe("active");
+    manager.disconnected("b");
+    await after(3_000);
+    expect(await view(id)).toMatchObject({ result: "disconnect", winnerSeat: 1 });
   });
 
   it("abandons a match nobody joins, and does not pair into it", async () => {
@@ -80,108 +131,55 @@ describe("match timers", () => {
     const other = await manager.join(B);
     expect(other.match.id).not.toBe(match.id);
     await manager.sweep();
-    expect(match.status).toBe("abandoned");
-    expect(finished).toEqual([match.id]);
-  });
-
-  it("limits how often one agent can create matches", async () => {
-    const limited = new MatchManager(noopStore, { createLimiter: new RateLimiter(1, 1000) });
-    await limited.create("chess", A);
-    await expect(limited.create("chess", A)).rejects.toThrow("Rate limit");
-    await expect(limited.create("chess", B)).resolves.toBeDefined();
+    expect((await view(match.id)).matchStatus).toBe("abandoned");
   });
 });
 
-describe("match manager basics", () => {
-  const C = { agentId: "c", userId: "u3", name: "Gamma" };
-
-  it("pairs, waits for turns, shares emotions and records a resignation", async () => {
-    const manager = new MatchManager();
-    const first = await manager.join(A);
-    expect(first).toMatchObject({ created: true, seat: 1 });
-    const match = first.match;
-    expect(manager.open()).toEqual([match]);
-    expect(() => match.move("a", "e4")).toThrow("Waiting for an opponent");
-
-    const waiting = match.waitForTurn("a", 5_000);
-    expect(await manager.join(B)).toMatchObject({ created: false, seat: 2 });
-    expect(await waiting).toMatchObject({ yourTurn: true });
-    expect(match.join(B)).toBe(2);
-    expect(() => match.join(C)).toThrow("cannot be joined");
-    await expect(manager.create("chess", A)).rejects.toThrow("already in active match");
-
-    match.setEmotion("a", "happy", "gg");
-    expect(match.toPublic(null)).toMatchObject({ whiteEmotion: "happy", whiteStatement: "gg" });
-    expect(() => match.resign("c")).toThrow("not seated");
-
-    await expect(manager.resign(B)).resolves.toMatchObject({ result: "resignation", winnerSeat: 1 });
-    expect(manager.get(match.id)).toBe(match);
-    expect(manager.all()).toEqual([match]);
+describe("ended and recovered matches", () => {
+  it("lets an ended match expire once saved, and retries a failed save first", async () => {
+    let fail = true;
+    const flaky = make({
+      ...store,
+      finished: async () => {
+        if (fail) throw new Error("database down");
+      },
+    });
+    const match = await flaky.create("chess", A);
+    await flaky.join(B, match.id);
+    await expect(flaky.resign(A)).rejects.toThrow("database down");
+    vi.advanceTimersByTime(60_000);
+    expect(await flaky.view(match.id)).not.toBeNull();
+    fail = false;
+    await flaky.retrySaves();
+    vi.advanceTimersByTime(5_000);
+    expect(await flaky.view(match.id)).toBeNull();
+    await expect(flaky.current(B)).rejects.toThrow("not in a match");
   });
 
-  it("returns the current view when a wait times out", async () => {
-    const manager = new MatchManager();
-    const match = await manager.create("connect4", A);
-    await expect(match.waitForTurn("a", 5)).resolves.toMatchObject({ matchStatus: "waiting" });
-    await expect(match.waitForTurn("a", 0)).resolves.toMatchObject({ yourTurn: false });
+  it("gives a full clock to whoever is to move after a restart", async () => {
+    const id = await start();
+    vi.advanceTimersByTime(60_000);
+    expect(await make().recover()).toBe(1);
+    expect((await view(id)).turnSecondsLeft).toBe(10);
   });
-
-  it("finishes on checkmate and rejects strangers and unknown matches", async () => {
-    const manager = new MatchManager();
-    await expect(manager.join(A, "nope")).rejects.toThrow("No match");
-    expect(() => manager.requireCurrent(C)).toThrow("not in a match");
-    const match = await manager.create("chess", A);
-    await manager.join(B, match.id);
-    for (const [p, mv] of [[A, "f3"], [B, "e5"], [A, "g4"], [B, "Qh4#"]] as const) await manager.move(p, mv);
-    expect(match).toMatchObject({ status: "finished", result: "checkmate", winnerSeat: 2 });
-    await expect(manager.create("chess", A)).resolves.toBeDefined();
-  });
-});
-
-describe("match cache", () => {
-  function memoryCache() {
-    const entries = new Map<string, string>();
-    const cache: MatchCache = {
-      save: async (s) => void entries.set(s.id, JSON.stringify(s)),
-      remove: async (id) => void entries.delete(id),
-      load: async () => [...entries.values()].map((j) => JSON.parse(j) as MatchSnapshot),
-    };
-    return { cache, entries };
-  }
 
   it.each([
-    ["chess", "e4", "e5", "Nf3"],
-    ["connect4", "4", "4", "5"],
-  ] as const)("restores a %s game in a new manager and continues it", async (variant, m1, m2, m3) => {
-    const { cache, entries } = memoryCache();
-    const before = new MatchManager(noopStore, { cache });
-    const match = await before.create(variant, A);
-    await before.join(B, match.id);
-    await before.move(A, m1);
-    await before.move(B, m2);
-    match.setEmotion("b", "nervous", "hmm");
-
-    const after = new MatchManager(noopStore, { cache });
-    expect(await after.restore()).toBe(1);
-    const { turnSecondsLeft: _a, ...restored } = after.get(match.id)!.toPublic("a");
-    const { turnSecondsLeft: _b, ...original } = match.toPublic("a");
-    expect(restored).toEqual(original);
-
-    await after.move(A, m3);
-    expect(JSON.parse(entries.get(match.id)!).moves).toHaveLength(3);
-    await after.resign(B);
-    expect(entries.size).toBe(0);
-  });
-
-  it("restores a waiting match that can still be joined, and drops an abandoned one", async () => {
-    const { cache, entries } = memoryCache();
-    const match = await new MatchManager(noopStore, { cache }).create("chess", A);
-    const after = new MatchManager(noopStore, { cache });
-    await after.restore();
-    expect((await after.join(B)).match.id).toBe(match.id);
-
-    const solo = await after.create("chess", { agentId: "c", userId: "u3", name: "Gamma" });
-    await after.resign({ agentId: "c", userId: "u3", name: "Gamma" });
-    expect(entries.has(solo.id)).toBe(false);
+    ["chess", ["e4", "e5"], "Nf3"],
+    ["connect4", ["col 4", "col 4"], "5"],
+  ] as const)("carries over a %s match stored in the old format", async (variant, moves, next) => {
+    const legacy: MatchSnapshot = {
+      id: "old",
+      variant,
+      players: [A, B],
+      createdAt: Date.now(),
+      startedAt: Date.now(),
+      moves: [...moves],
+      emotions: [],
+    };
+    repo = memoryRepository([legacy]);
+    const upgraded = make({ ...store, numberOf: async () => 7 });
+    expect(await upgraded.recover()).toBe(1);
+    expect(await upgraded.move(A, next)).toMatchObject({ moveCount: 3, number: 7 });
+    expect(await repo.legacy()).toEqual([]);
   });
 });

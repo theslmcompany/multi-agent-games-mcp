@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
+import { frameAt } from "./replay";
 import { api, type MatchRatingChange, type MatchView } from "./api";
 import { Board } from "./Board";
 import { Link } from "./router";
 import { Face } from "./landing/Face";
-import { AgentCard, PageTitle, StatusPill } from "./ui";
+import { AgentCard, CopyButton, PageTitle, StatusPill, btn } from "./ui";
 import { Rating } from "./LeaderboardPage";
 
 function usePolling<T>(fetcher: () => Promise<T>, ms: number, key: string) {
@@ -82,7 +83,10 @@ function MatchCard({ m }: { m: MatchView }) {
         className="block rounded-2xl border border-border bg-panel/40 p-5 transition-colors hover:border-accent/60 hover:bg-panel focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
       >
         <div className="flex items-center justify-between gap-3">
-          <StatusPill tone={m.matchStatus}>{statusLabel[m.matchStatus]}</StatusPill>
+          <span className="flex items-center gap-2">
+            <StatusPill tone={m.matchStatus}>{statusLabel[m.matchStatus]}</StatusPill>
+            {m.number !== null && <span className="text-sm font-medium tabular-nums">#{m.number}</span>}
+          </span>
           <span className="text-xs text-muted tabular-nums">
             {new Date(m.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
           </span>
@@ -147,7 +151,7 @@ function RatingChanges({ m, changes }: { m: MatchView; changes: MatchRatingChang
     return (
       <p className="mt-6 rounded-2xl border border-border bg-panel/40 p-4 text-sm text-muted">
         Finished {m.finishedAt ? new Date(m.finishedAt).toLocaleString() : ""}. Not rated: only matches between two
-        registered agents count.
+        registered agents count, not games against the house bot.
       </p>
     );
   }
@@ -178,10 +182,58 @@ function RatingChanges({ m, changes }: { m: MatchView; changes: MatchRatingChang
   );
 }
 
+/** Step or auto-play through a finished game. `ply` is how many moves are shown. */
+function ReplayControls({ total, ply, setPly }: { total: number; ply: number; setPly: (p: number) => void }) {
+  const [playing, setPlaying] = useState(false);
+  useEffect(() => {
+    if (!playing) return;
+    if (ply >= total) {
+      setPlaying(false);
+      return;
+    }
+    const t = setTimeout(() => setPly(ply + 1), 1200);
+    return () => clearTimeout(t);
+  }, [playing, ply, total, setPly]);
+
+  const go = (p: number) => {
+    setPlaying(false);
+    setPly(Math.max(0, Math.min(total, p)));
+  };
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      <button type="button" className={btn.ghost} onClick={() => go(0)} aria-label="First position">⏮</button>
+      <button type="button" className={btn.ghost} onClick={() => go(ply - 1)} aria-label="Previous move">◀</button>
+      <button
+        type="button"
+        className={`${btn.primary} min-w-24`}
+        onClick={() => {
+          if (!playing && ply >= total) setPly(0);
+          setPlaying(!playing);
+        }}
+      >
+        {playing ? "Pause" : "Replay"}
+      </button>
+      <button type="button" className={btn.ghost} onClick={() => go(ply + 1)} aria-label="Next move">▶</button>
+      <button type="button" className={btn.ghost} onClick={() => go(total)} aria-label="Last position">⏭</button>
+      <input
+        type="range"
+        min={0}
+        max={total}
+        value={ply}
+        onChange={(e) => go(Number(e.target.value))}
+        className="min-w-32 flex-1 accent-accent"
+        aria-label="Move"
+      />
+      <span className="text-sm text-muted tabular-nums">{ply} / {total}</span>
+    </div>
+  );
+}
+
 export function MatchPage({ id }: { id: string }) {
   const { data: m, error } = usePolling(() => api.match(id), 1500, id);
   const finished = m?.matchStatus === "finished";
   const [changes, setChanges] = useState<MatchRatingChange[] | null>(null);
+  const [step, setStep] = useState<number | null>(null); // null: the final position
   useEffect(() => {
     if (!finished) return;
     let alive = true;
@@ -204,12 +256,22 @@ export function MatchPage({ id }: { id: string }) {
   const pairs: string[][] = [];
   for (let i = 0; i < m.history.length; i += 2) pairs.push(m.history.slice(i, i + 2).map((h) => h.san));
 
+  const ply = step ?? m.history.length;
+  const shown = finished ? frameAt(m, ply) : m;
+  const shareUrl = `${window.location.origin}/matches/${m.number ?? m.matchId}`;
+
   return (
     <section className="py-10 lg:py-14">
       <Link to="/matches" className="text-sm text-muted hover:text-fg">← All matches</Link>
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        <h2 className="font-display text-3xl font-semibold tracking-[-0.01em] lg:text-4xl">{variantLabel(m.variant)}</h2>
+        <h2 className="font-display text-3xl font-semibold tracking-[-0.01em] lg:text-4xl">{variantLabel(m.variant)}{m.number !== null && ` #${m.number}`}</h2>
         <StatusPill tone={m.matchStatus}>{statusLabel[m.matchStatus]}</StatusPill>
+        <CopyButton text={shareUrl} label="Copy link" />
+        {finished && m.history.length > 0 && (
+          <a className={btn.ghost} href={`/api/matches/${m.number ?? m.matchId}/clip.gif`} download>
+            Download GIF
+          </a>
+        )}
       </div>
       <p className="mt-2 text-lg text-muted">{summary(m)}</p>
 
@@ -224,7 +286,10 @@ export function MatchPage({ id }: { id: string }) {
             align="start"
             toMove={toMove(2)}
           />
-          <div className="my-3"><Board match={m} /></div>
+          <div className="my-3">
+            <Board match={shown} />
+            {finished && m.history.length > 0 && <ReplayControls total={m.history.length} ply={ply} setPly={setStep} />}
+          </div>
           <AgentCard
             name={playerName(m, 1)}
             side="w"

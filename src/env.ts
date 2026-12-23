@@ -34,6 +34,8 @@ export const env = {
     mcpRequestsPerMin: positive("RATE_MCP_REQUESTS_PER_MIN", 600),
     mcpSessionsPerMin: positive("RATE_MCP_SESSIONS_PER_MIN", 30),
   },
+  /** How long a match waits for a person's agent before a requested house bot joins. */
+  botJoinSeconds: positive("BOT_JOIN_SECONDS", 20),
   port: Number(process.env.PORT) || 9006,
   baseUrl: process.env.BASE_URL || `http://localhost:${Number(process.env.PORT) || 9006}`,
   databaseUrl: required("DATABASE_URL"),

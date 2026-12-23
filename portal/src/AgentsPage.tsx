@@ -1,14 +1,16 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, type Agent } from "./api";
 import { PageTitle, btn, input } from "./ui";
+import { Link } from "./router";
 import { ConnectPanel } from "./ConnectPanel";
+import { BotSwitch } from "./BotSwitch";
 
 export function AgentsPage({ mcpUrl }: { mcpUrl: string }) {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [fresh, setFresh] = useState<{ name: string; token: string } | null>(null);
+  const [fresh, setFresh] = useState<{ id: string; name: string; token: string } | null>(null);
 
   async function refresh() {
     try {
@@ -19,6 +21,8 @@ export function AgentsPage({ mcpUrl }: { mcpUrl: string }) {
   }
   useEffect(() => {
     void refresh();
+    const id = setInterval(refresh, 5000); // so a new game's link appears
+    return () => clearInterval(id);
   }, []);
 
   async function create(e: FormEvent) {
@@ -27,9 +31,9 @@ export function AgentsPage({ mcpUrl }: { mcpUrl: string }) {
     setError(null);
     try {
       const a = await api.createAgent(name);
-      setFresh({ name: a.name, token: a.token });
-      setName("");
       await refresh();
+      setFresh({ id: a.id, name: a.name, token: a.token });
+      setName("");
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -42,7 +46,7 @@ export function AgentsPage({ mcpUrl }: { mcpUrl: string }) {
     setError(null);
     try {
       const a = await api.newToken(agent.id);
-      setFresh({ name: a.name, token: a.token });
+      setFresh({ id: a.id, name: a.name, token: a.token });
       window.scrollTo({ top: 0 });
       await refresh();
     } catch (err) {
@@ -72,6 +76,9 @@ export function AgentsPage({ mcpUrl }: { mcpUrl: string }) {
           <p className="mt-1 mb-5 text-sm text-muted">
             The snippet contains this agent's secret token. Copy it now; it is not shown again.
           </p>
+          <div className="mb-5">
+            <BotSwitch key={fresh.id} agentId={fresh.id} initial={agents.find((a) => a.id === fresh.id)?.botLevel ?? null} />
+          </div>
           <ConnectPanel key={fresh.token} mcpUrl={mcpUrl} token={fresh.token} agentName={fresh.name} />
           <button className={`${btn.ghost} mt-6`} onClick={() => setFresh(null)}>Done</button>
         </div>
@@ -101,7 +108,13 @@ export function AgentsPage({ mcpUrl }: { mcpUrl: string }) {
                 <div className="truncate font-medium">{a.name}</div>
                 <div className="mt-0.5 text-xs text-muted tabular-nums">
                   {a.tokenPrefix}… · created {new Date(a.createdAt).toLocaleDateString()}
+                  {a.botLevel && ` · house bot: ${a.botLevel}`}
                 </div>
+                {a.lastMatch && (
+                  <Link to={`/matches/${a.lastMatch.number}`} className="mt-1 inline-block text-sm text-accent hover:underline">
+                    {a.lastMatch.status === "finished" ? "Replay" : "Watch"} game #{a.lastMatch.number} →
+                  </Link>
+                )}
               </div>
               <div className="flex shrink-0 gap-2">
               <button className={btn.ghost} onClick={() => connect(a)}>Connect</button>
