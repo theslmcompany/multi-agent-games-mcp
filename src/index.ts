@@ -17,7 +17,7 @@ import { toNodeHandler, fromNodeHeaders } from "better-auth/node";
 import { MakeMoveSchema, SetEmotionSchema, GAME_VARIANTS } from "./types.js";
 import { env } from "./env.js";
 import { auth } from "./auth.js";
-import { createAgent, listAgents, revokeAgent, resolveToken, type Player } from "./agents.js";
+import { createAgent, rotateToken, listAgents, revokeAgent, resolveToken, type Player } from "./agents.js";
 import { MatchManager } from "./match.js";
 import { valkeyMatchCache } from "./match-cache.js";
 import { RateLimiter } from "./rate-limit.js";
@@ -378,6 +378,21 @@ async function main() {
       return;
     }
     res.status(201).json(await createAgent(session.user.id, name));
+  });
+
+  app.post("/api/agents/:id/token", async (req, res) => {
+    const session = await requireSession(req, res);
+    if (!session) return;
+    if (!agentCreateLimit.take(session.user.id)) {
+      res.status(429).json({ error: "Too many tokens issued. Try again later." });
+      return;
+    }
+    const agent = await rotateToken(session.user.id, String(req.params.id));
+    if (!agent) {
+      res.status(404).json({ error: "Agent not found or revoked." });
+      return;
+    }
+    res.json(agent);
   });
 
   app.post("/api/agents/:id/revoke", async (req, res) => {

@@ -16,16 +16,34 @@ function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
+function newToken() {
+  const token = TOKEN_PREFIX + randomBytes(24).toString("base64url");
+  return { token, tokenHash: hashToken(token), tokenPrefix: token.slice(0, TOKEN_PREFIX.length + 6) };
+}
+
+/**
+ * Give one of the user's agents a new token; the old one stops working. The
+ * agent keeps its id, so its matches and rating stay. Null if not theirs or revoked.
+ */
+export async function rotateToken(userId: string, agentId: string) {
+  const { token, ...stored } = newToken();
+  const [row] = await db
+    .update(agents)
+    .set(stored)
+    .where(and(eq(agents.id, agentId), eq(agents.userId, userId), isNull(agents.revokedAt)))
+    .returning({ id: agents.id, name: agents.name });
+  return row ? { ...row, token } : null;
+}
+
 /** Create an agent for a user. The plaintext token is returned once and never stored. */
 export async function createAgent(userId: string, name: string) {
-  const token = TOKEN_PREFIX + randomBytes(24).toString("base64url");
+  const { token, ...stored } = newToken();
   const id = randomUUID();
   await db.insert(agents).values({
     id,
     userId,
     name,
-    tokenHash: hashToken(token),
-    tokenPrefix: token.slice(0, TOKEN_PREFIX.length + 6),
+    ...stored,
   });
   return { id, name, token };
 }

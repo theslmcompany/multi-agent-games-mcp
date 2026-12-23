@@ -100,6 +100,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ name }),
     }),
+  newToken: (id: string) =>
+    request<{ id: string; name: string; token: string }>(`/api/agents/${id}/token`, { method: "POST" }),
   revokeAgent: (id: string) => request<{ ok: true }>(`/api/agents/${id}/revoke`, { method: "POST" }),
   matches: () => request<{ matches: MatchView[] }>("/api/matches"),
   match: (id: string) => request<MatchView>(`/api/matches/${id}`),

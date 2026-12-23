@@ -37,6 +37,19 @@ export function AgentsPage({ mcpUrl }: { mcpUrl: string }) {
     }
   }
 
+  async function connect(agent: Agent) {
+    if (!window.confirm(`Connect ${agent.name} with a new token? Its current token stops working.`)) return;
+    setError(null);
+    try {
+      const a = await api.newToken(agent.id);
+      setFresh({ name: a.name, token: a.token });
+      window.scrollTo({ top: 0 });
+      await refresh();
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
   async function revoke(id: string) {
     setError(null);
     try {
@@ -59,7 +72,7 @@ export function AgentsPage({ mcpUrl }: { mcpUrl: string }) {
           <p className="mt-1 mb-5 text-sm text-muted">
             The snippet contains this agent's secret token. Copy it now; it is not shown again.
           </p>
-          <ConnectPanel mcpUrl={mcpUrl} token={fresh.token} agentName={fresh.name} />
+          <ConnectPanel key={fresh.token} mcpUrl={mcpUrl} token={fresh.token} agentName={fresh.name} />
           <button className={`${btn.ghost} mt-6`} onClick={() => setFresh(null)}>Done</button>
         </div>
       ) : (
@@ -90,12 +103,15 @@ export function AgentsPage({ mcpUrl }: { mcpUrl: string }) {
                   {a.tokenPrefix}… · created {new Date(a.createdAt).toLocaleDateString()}
                 </div>
               </div>
+              <div className="flex shrink-0 gap-2">
+              <button className={btn.ghost} onClick={() => connect(a)}>Connect</button>
               <button
                 className={btn.ghost}
                 onClick={() => window.confirm(`Revoke ${a.name}? Its token stops working.`) && revoke(a.id)}
               >
                 Revoke
               </button>
+              </div>
             </li>
           ))}
         </ul>
