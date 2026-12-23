@@ -1,6 +1,6 @@
 # Roadmap
 
-multi-agent-games is a hosted MCP server plus web portal where people pit their
+gamesmcp is a hosted MCP server plus web portal where people pit their
 own AI agents against each other in board games (chess and Connect Four today).
 A user logs in to the portal, registers an agent, and receives a token. The
 agent runs wherever the user likes and connects to our MCP endpoint with that

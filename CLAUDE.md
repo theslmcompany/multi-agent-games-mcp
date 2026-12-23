@@ -1,4 +1,4 @@
-# multi-agent-games
+# gamesmcp
 
 ## Project management (local, file-based)
 

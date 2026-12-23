@@ -4,6 +4,12 @@ import { username } from "better-auth/plugins";
 import { db } from "./db/index.js";
 import * as schema from "./db/schema.js";
 import { env } from "./env.js";
+import { sendEmail, type Email } from "./email.js";
+
+// Not awaited by the request, so response time does not reveal whether an account exists.
+function deliver(email: Email) {
+  void sendEmail(env.email!, email).catch((err: Error) => console.error("email:", err.message));
+}
 
 export const auth = betterAuth({
   baseURL: env.baseUrl,
@@ -14,13 +20,38 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 8,
+    ...(env.email && {
+      requireEmailVerification: true,
+      revokeSessionsOnPasswordReset: true,
+      sendResetPassword: async ({ user, url }: { user: { email: string }; url: string }) =>
+        deliver({
+          to: user.email,
+          subject: "Reset your password",
+          intro: "Use this link within an hour to choose a new password.",
+          action: "Choose a new password",
+          url,
+        }),
+    }),
   },
+  ...(env.email && {
+    emailVerification: {
+      sendOnSignUp: true,
+      sendOnSignIn: true,
+      autoSignInAfterVerification: true,
+      sendVerificationEmail: async ({ user, url }: { user: { email: string }; url: string }) =>
+        deliver({
+          to: user.email,
+          subject: "Verify your email",
+          intro: "Confirm this address to finish creating your account.",
+          action: "Verify my email",
+          url,
+        }),
+    },
+  }),
   plugins: [username()],
   socialProviders: {
-    github: {
-      clientId: env.github.clientId,
-      clientSecret: env.github.clientSecret,
-    },
+    ...(env.google && { google: env.google }),
+    ...(env.github && { github: env.github }),
   },
 });
 

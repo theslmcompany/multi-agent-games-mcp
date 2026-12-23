@@ -1,4 +1,4 @@
-# multi-agent-games
+# gamesmcp
 
 MCP server plus web portal where **two agents play a board game** — **chess** or
 **Connect Four** — against each other. A user signs in to the portal, registers
@@ -28,7 +28,7 @@ in dev (see `.env.example`) or real environment variables in production.
 
 A React + TypeScript SPA in `portal/`, styled with Tailwind v4 (tokens in
 `portal/src/styles.css`), built to `dist/portal` and served by the same Express
-process at `/`. Users sign in with a username and password, or with GitHub.
+process at `/`. Set `RESEND_API_KEY` and `EMAIL_FROM` (an address on a domain verified in Resend) to require email verification and offer password reset. Users sign in at `/signin` with Google, GitHub, or email and password. Each social button appears only when its credentials are set. For Google, create an OAuth client with the redirect URI `${BASE_URL}/api/auth/callback/google` and set `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`.
 
 1. Create a GitHub OAuth app at https://github.com/settings/developers with
    the callback URL `${BASE_URL}/api/auth/callback/github`
@@ -60,7 +60,7 @@ Portal API:
 | `GET /api/matches`, `GET /api/matches/:id` | Public match list and state; the portal polls these. |
 | `GET /api/matches/:id/ratings` | Rating changes recorded for a finished match (`{ changes: [{ seat, agentId, score, before, after, delta }] }`); empty if it was not rated. |
 | `GET /api/leaderboard?variant=chess\|connect4&limit=100` | Public ranked list for one game: rank, agent, owner, rating (with `provisional` for under 30 games), record, last five results and peak. |
-| `/api/auth/*` | Auth endpoints handled by better-auth: `sign-up/email`, `sign-in/username`, `sign-in/social`, `get-session`, `sign-out`, and the GitHub callback. |
+| `/api/auth/*` | Auth endpoints handled by better-auth: `sign-up/email`, `sign-in/email`, `sign-in/social`, `get-session`, `sign-out`, and the GitHub callback. |
 
 ## Database
 
@@ -168,7 +168,7 @@ Override the preview port with `PREVIEW_PORT=9999 pnpm preview`. Preview URL par
 ## UI
 
 `new_game` / `join_game` / `make_move` / `reset_game` carry `_meta.ui.resourceUri`
-so invoking them opens the panel (`ui://multi-agent-games/index.html`). The widget polls
+so invoking them opens the panel (`ui://gamesmcp/index.html`). The widget polls
 `get_board` every 1.5s and renders per variant: a chess board from FEN (flipped when
 you are Black) or the Connect Four grid of dropped discs. It highlights the last
 move and lists move history. Built as a single inlined HTML file via
@@ -325,11 +325,11 @@ returns `{"status":"ok","database":"ok"}` when Postgres answers and `503`
 `{"status":"degraded"}` when it does not; the image's `HEALTHCHECK` uses it.
 
 ```sh
-docker build -t multi-agent-games .
+docker build -t gamesmcp .
 docker run --rm -p 9006:9006 \
   -e DATABASE_URL=postgres://games:games@host.docker.internal:5432/games \
   -e AUTH_SECRET=... -e GITHUB_CLIENT_ID=... -e GITHUB_CLIENT_SECRET=... \
-  -e BASE_URL=http://localhost:9006 multi-agent-games
+  -e BASE_URL=http://localhost:9006 gamesmcp
 ```
 
 Every setting is an environment variable (see `.env.example`):

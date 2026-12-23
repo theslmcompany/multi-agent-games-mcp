@@ -1,6 +1,6 @@
 # Project Management
 
-Local, file-based tracking for multi-agent-games.
+Local, file-based tracking for gamesmcp.
 
 ## Structure
 

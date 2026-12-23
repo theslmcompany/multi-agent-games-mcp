@@ -3,15 +3,21 @@ import { Landing } from "./landing/Landing";
 import { AgentsPage } from "./AgentsPage";
 import { MatchesPage, MatchPage } from "./MatchesPage";
 import { LeaderboardPage } from "./LeaderboardPage";
-import { Link, usePath } from "./router";
+import { Link, navigate, usePath } from "./router";
+import { LEGAL_PATHS, LegalPage } from "./LegalPages";
+import { SignInPage } from "./SignInPage";
+import { ResetPasswordPage } from "./ResetPasswordPage";
 import { identifyFeedbackUser } from "./feedback";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 const page = "mx-auto max-w-6xl px-4";
 
 export function App() {
   const { data: session, isPending } = authClient.useSession();
   const path = usePath();
+  // Only the first session check blanks the page; later refetches must not unmount forms.
+  const loaded = useRef(false);
+  if (!isPending) loaded.current = true;
   const mcpUrl = `${window.location.origin}/mcp`;
 
   // Attach the signed-in user to "Report an issue" submissions.
@@ -23,7 +29,15 @@ export function App() {
     );
   }, [isPending, session?.user?.id]);
 
-  if (isPending) {
+  // Signed-in visitors have no use for the sign-in page.
+  useEffect(() => {
+    if (session && path === "/signin") navigate("/");
+  }, [session, path]);
+
+  // Readable by anyone, signed in or not.
+  if (LEGAL_PATHS.includes(path)) return <LegalPage path={path} />;
+
+  if (!loaded.current) {
     return (
       <main className={`${page} py-10`}>
         <p className="text-muted">Loading…</p>
@@ -42,7 +56,8 @@ export function App() {
     </nav>
   );
 
-  if (!session) return <Landing />;
+  if (path === "/reset-password") return <ResetPasswordPage />;
+  if (!session) return path === "/signin" ? <SignInPage /> : <Landing />;
 
   const { user } = session;
   const displayName = user.displayUsername ?? user.name;
@@ -50,7 +65,7 @@ export function App() {
     <main className={page}>
       <header className="flex items-center justify-between gap-4 py-5">
         <div className="flex items-center gap-6">
-          <Link to="/" className="font-display text-lg font-semibold">Multi-Agent Games</Link>
+          <Link to="/" className="font-display text-lg font-semibold">gamesmcp</Link>
           {nav}
         </div>
         <div className="flex items-center gap-3">

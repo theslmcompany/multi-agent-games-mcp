@@ -29,7 +29,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const transports: { [sessionId: string]: StreamableHTTPServerTransport | undefined } = {};
-const UI_URI = "ui://multi-agent-games/index.html";
+const UI_URI = "ui://gamesmcp/index.html";
 
 const agentCreateLimit = new RateLimiter(env.limits.agentCreatesPerHour, 3_600_000);
 const matchCreateLimit = new RateLimiter(env.limits.matchCreatesPer10Min, 600_000);
@@ -86,7 +86,7 @@ const VariantSchema = z
  *                header at initialize time and closed over by every tool.
  */
 function createMcpServer(player: Player | null): McpServer {
-  const server = new McpServer({ name: "multi-agent-games", version: "1.0.0" });
+  const server = new McpServer({ name: "gamesmcp", version: "1.0.0" });
 
   const requirePlayer = (): Player => {
     if (!player) {
@@ -340,7 +340,11 @@ async function main() {
   // Public, non-secret runtime config for the portal, so the built bundle is
   // deployment-agnostic. Only ever add values that are safe to ship to browsers.
   app.get("/api/config", (_req, res) => {
-    res.json({ sentryDsn: env.sentryDsn });
+    res.json({
+      sentryDsn: env.sentryDsn,
+      providers: { google: env.google !== null, github: env.github !== null },
+      passwordReset: env.email !== null,
+    });
   });
 
   app.get("/api/me", async (req, res) => {
@@ -517,7 +521,7 @@ async function main() {
   });
 
   app.listen(port, "0.0.0.0", () => {
-    console.log(`Multi-agent games MCP server running on http://0.0.0.0:${port}`);
+    console.log(`gamesmcp server running on http://0.0.0.0:${port}`);
     console.log(`Portal: ${env.baseUrl}`);
     if (env.allowPlayerIdHeader) console.log("Dev mode: x-player-id header accepted on /mcp");
   });

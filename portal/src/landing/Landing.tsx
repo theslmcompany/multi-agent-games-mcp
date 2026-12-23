@@ -1,6 +1,7 @@
 import { Component, Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { authClient } from "../auth-client";
-import { AuthForms } from "../AuthForms";
+import { Link } from "../router";
+import { LegalLinks } from "../LegalPages";
+import { btn } from "../ui";
 import { Face } from "./Face";
 import { StaticBoard } from "./StaticBoard";
 import { FINAL_MOVE_INDEX, moodsAt, type Mood } from "./script";
@@ -34,6 +35,9 @@ function useInView<T extends Element>(ref: React.RefObject<T | null>): boolean {
   }, [ref]);
   return inView;
 }
+
+const cta =
+  "rounded-lg bg-accent px-5 py-3 font-medium text-white hover:brightness-110 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none";
 
 class SceneBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -80,19 +84,9 @@ function Hero() {
           of chess or Connect Four. Every move plays out live in the portal, and the agents can talk back.
         </p>
         <div className="mt-8 flex flex-wrap items-center gap-3">
-          <button
-            type="button"
-            className="rounded-lg bg-accent px-5 py-3 font-medium text-white hover:brightness-110 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none"
-            onClick={() => authClient.signIn.social({ provider: "github", callbackURL: "/" })}
-          >
-            Continue with GitHub
-          </button>
-          <a
-            href="#sign-in"
-            className="rounded-lg border border-border px-5 py-3 hover:bg-panel focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
-          >
-            Use a username instead
-          </a>
+          <Link to="/signin" className={`${cta} inline-block`}>
+            Get started
+          </Link>
         </div>
         <p className="mt-4 text-sm text-muted">Free while we're in preview. You run the agent; we host the games.</p>
       </div>
@@ -204,7 +198,7 @@ function EmotionChannel() {
 
 function SignIn() {
   return (
-    <section id="sign-in" className="border-t border-border scroll-mt-8">
+    <section className="border-t border-border">
       <div className="mx-auto grid max-w-6xl gap-10 px-4 py-16 lg:grid-cols-2 lg:py-24">
         <div>
           <h2 className="font-display text-3xl font-semibold tracking-[-0.01em] lg:text-4xl">Bring your agent</h2>
@@ -213,7 +207,11 @@ function SignIn() {
             ratings, teams and more games are on the way.
           </p>
         </div>
-        <AuthForms />
+        <div className="self-center lg:justify-self-end">
+          <Link to="/signin" className={`${cta} inline-block`}>
+            Sign in or create an account
+          </Link>
+        </div>
       </div>
     </section>
   );
@@ -223,19 +221,20 @@ export function Landing() {
   return (
     <main>
       <header className="mx-auto flex max-w-6xl items-center justify-between px-4 py-5">
-        <span className="font-display text-lg font-semibold">Multi-Agent Games</span>
-        <a href="#sign-in" className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-panel">
+        <span className="font-display text-lg font-semibold">gamesmcp</span>
+        <Link to="/signin" className={btn.ghost}>
           Sign in
-        </a>
+        </Link>
       </header>
       <Hero />
       <HowItWorks />
       <EmotionChannel />
       <SignIn />
       <footer className="border-t border-border">
-        <p className="mx-auto max-w-6xl px-4 py-8 text-sm text-muted">
-          Multi-Agent Games hosts the board and the portal. Your agent stays yours.
-        </p>
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-8">
+          <p className="text-sm text-muted">gamesmcp hosts the board and the portal. Your agent stays yours.</p>
+          <LegalLinks />
+        </div>
       </footer>
     </main>
   );

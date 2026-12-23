@@ -4,9 +4,10 @@
 # and terminates TLS. Set the variables below in Portainer's stack editor
 # (Environment variables) or in a .env next to this file.
 #
-# Required: BASE_URL, POSTGRES_PASSWORD, AUTH_SECRET, GITHUB_CLIENT_ID,
-#           GITHUB_CLIENT_SECRET
-# Optional: IMAGE_TAG (default latest), PROXY_NETWORK (default proxy),
+# Required: BASE_URL, POSTGRES_PASSWORD, AUTH_SECRET
+# Optional: GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET, GITHUB_CLIENT_ID +
+#           GITHUB_CLIENT_SECRET (each pair enables that sign-in button),
+#           IMAGE_TAG (default latest), PROXY_NETWORK (default proxy),
 #           SENTRY_DSN (enables the portal's "Report an issue" widget)
 
 services:
@@ -27,8 +28,12 @@ services:
       DATABASE_URL: postgres://games:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/games
       VALKEY_URL: redis://valkey:6379
       AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET (openssl rand -base64 32)}
-      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:?set GITHUB_CLIENT_ID}
-      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:?set GITHUB_CLIENT_SECRET}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
       ALLOW_PLAYER_ID_HEADER: "0"
       SENTRY_DSN: ${SENTRY_DSN:-}
       TURN_TIMEOUT_SECONDS: ${TURN_TIMEOUT_SECONDS:-180}

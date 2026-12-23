@@ -16,6 +16,12 @@ function positive(name: string, fallback: number): number {
   return n > 0 ? n : fallback;
 }
 
+function oauth(prefix: string) {
+  const clientId = process.env[`${prefix}_CLIENT_ID`];
+  const clientSecret = process.env[`${prefix}_CLIENT_SECRET`];
+  return clientId && clientSecret ? { clientId, clientSecret } : null;
+}
+
 export const env = {
   turnTimeoutSeconds: positive("TURN_TIMEOUT_SECONDS", 180),
   disconnectGraceSeconds: positive("DISCONNECT_GRACE_SECONDS", 60),
@@ -36,10 +42,14 @@ export const env = {
   /** Accept x-player-id on /mcp without a token. Local testing only. */
   allowPlayerIdHeader: process.env.ALLOW_PLAYER_ID_HEADER === "1",
   authSecret: required("AUTH_SECRET"),
-  github: {
-    clientId: required("GITHUB_CLIENT_ID"),
-    clientSecret: required("GITHUB_CLIENT_SECRET"),
-  },
+  /** Resend. Null (no verification or password reset) unless both are set. */
+  email:
+    process.env.RESEND_API_KEY && process.env.EMAIL_FROM
+      ? { apiKey: process.env.RESEND_API_KEY, from: process.env.EMAIL_FROM }
+      : null,
+  /** Social sign-in; null (button hidden) unless both id and secret are set. */
+  google: oauth("GOOGLE"),
+  github: oauth("GITHUB"),
   /** Sentry DSN for the portal's "Report an issue" widget. Unset disables it. */
   sentryDsn: process.env.SENTRY_DSN || null,
 };

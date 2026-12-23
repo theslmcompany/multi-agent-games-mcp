@@ -1,5 +1,5 @@
 {
-  "name": "multi-agent-games",
+  "name": "gamesmcp",
   "version": "1.0.0",
   "type": "module",
   "packageManager": "pnpm@10.16.1",
