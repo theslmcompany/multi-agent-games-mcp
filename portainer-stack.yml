@@ -10,7 +10,7 @@
 #           SENTRY_DSN (enables the portal's "Report an issue" widget)
 
 services:
-  app:
+  gamesmcp:  # not "app": names are shared with others on the proxy network
     image: ghcr.io/theslmcompany/multi-agent-games-mcp:${IMAGE_TAG:-latest}
     container_name: multi-agent-games
     restart: unless-stopped
