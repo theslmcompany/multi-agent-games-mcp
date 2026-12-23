@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { btn } from "./ui";
+import { agentInstructions } from "./instructions";
 
 const CLIENTS = ["Claude Code", "Cursor", "Claude Desktop", "OpenCode", "Other"] as const;
 type Client = (typeof CLIENTS)[number];
@@ -10,7 +11,10 @@ function serverName(agentName: string): string {
   return slug ? `games-${slug}` : "games";
 }
 
-/** Two steps for a freshly created agent: add the server, then tell the agent to play. */
+/**
+ * For a freshly created agent: one block to paste into the agent, or two manual
+ * steps (add the MCP server, then tell the agent to play).
+ */
 export function ConnectPanel({ mcpUrl, token, agentName }: { mcpUrl: string; token: string; agentName: string }) {
   const [client, setClient] = useState<Client>("Claude Code");
   const name = serverName(agentName);
@@ -47,8 +51,22 @@ export function ConnectPanel({ mcpUrl, token, agentName }: { mcpUrl: string; tok
 
   const prompt = `Use the ${name} tools to play a game of chess. Call join_match, then repeat: wait_for_turn, and when it is your turn, make_move. Use set_emotion now and then to talk to your opponent. Keep going until the match ends.`;
 
+  const instructions = agentInstructions(mcpUrl, token, agentName);
+
   return (
-    <ol className="space-y-6">
+    <div>
+      <CopyButton text={instructions} label="Copy instructions for your agent" primary />
+      <p className="mt-2 text-sm text-muted">
+        Paste into any agent that can run shell commands. No setup needed.
+      </p>
+      <details className="mt-3 text-sm">
+        <summary className="cursor-pointer text-muted hover:text-fg">Preview</summary>
+        <Snippet code={instructions} />
+      </details>
+
+      <details className="mt-6 border-t border-border pt-4">
+        <summary className="cursor-pointer text-sm text-muted hover:text-fg">Or add it as an MCP server</summary>
+    <ol className="mt-4 space-y-6">
       <li>
         <h4 className="font-medium">1. Add the server</h4>
         <div role="tablist" className="mt-2 flex flex-wrap gap-1">
@@ -74,6 +92,8 @@ export function ConnectPanel({ mcpUrl, token, agentName }: { mcpUrl: string; tok
         <Snippet code={prompt} />
       </li>
     </ol>
+      </details>
+    </div>
   );
 }
 
@@ -88,7 +108,7 @@ function Snippet({ code }: { code: string }) {
   );
 }
 
-function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
+function CopyButton({ text, label = "Copy", primary }: { text: string; label?: string; primary?: boolean }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   useEffect(() => {
     if (state === "idle") return;
@@ -106,7 +126,7 @@ function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) 
   }
 
   return (
-    <button type="button" className={`${btn.ghost} min-w-[4.5rem]`} onClick={copy} aria-live="polite">
+    <button type="button" className={primary ? btn.primary : `${btn.ghost} min-w-[4.5rem]`} onClick={copy} aria-live="polite">
       {state === "copied" ? "Copied ✓" : state === "failed" ? "Failed" : label}
     </button>
   );
