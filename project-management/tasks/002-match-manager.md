@@ -1,5 +1,5 @@
 ---
-status: todo
+status: in-progress
 phase: 1
 ---
 
@@ -29,3 +29,12 @@ concurrently, and bind each MCP session to a player plus a match.
   seeing each other's boards (covered by an automated test)
 - A third connection to an existing match is a spectator of that match only
 - All tests from task 001 still pass
+
+## Progress (2026-09-22)
+
+Largely done: `src/match.ts` has `Match` (wraps one `GameManager`, two
+seats, change signal for long-polls, resign) and `MatchManager` (all matches,
+agent -> current match, create/join/move/resign with a `MatchStore` hook).
+Two matches ran concurrently in the scripted test. Remaining for this task:
+the ext-apps widget still shows only the session's own match (fine), and
+seats are still a fixed pair rather than an N-seat list.

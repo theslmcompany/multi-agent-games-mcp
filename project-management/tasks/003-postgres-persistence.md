@@ -40,3 +40,10 @@ Done: Drizzle chosen and logged, `docker-compose.yml` with Postgres 17,
 auth tables, `pnpm db:generate` / `pnpm db:migrate` scripts. Remaining: the
 `matches`, `moves` and `match_events` tables, write-through from the match
 manager (after task 002), reload on startup, and tests against Postgres in CI.
+
+## Progress (2026-09-22)
+
+Added `agents`, `matches`, `moves` tables (migration `0002_*`) and
+write-through in `src/match-store.ts` for create/join/move/finish. Verified
+rows after a scripted game. Still open: `match_events`, reload of unfinished
+matches on startup, and tests against Postgres in CI.

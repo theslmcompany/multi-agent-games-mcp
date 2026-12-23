@@ -150,7 +150,9 @@ function bannerText(state: PublicGame): string {
       const me =
         state.yourColor && state.yourColor === state.turn ? "  (your move)" : "";
       const check = state.variant === "chess" && state.inCheck ? " — check!" : "";
-      return `${turn}${check}${me}`;
+      const s = state.turnSecondsLeft;
+      const left = s == null ? "" : ` · ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")} left`;
+      return `${turn}${check}${me}${left}`;
     }
   }
 }

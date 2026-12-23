@@ -9,6 +9,8 @@ export const auth = betterAuth({
   baseURL: env.baseUrl,
   secret: env.authSecret,
   database: drizzleAdapter(db, { provider: "pg", schema }),
+  // Set by the server from req.ip (one trusted proxy hop); see index.ts.
+  advanced: { ipAddress: { ipAddressHeaders: ["x-client-ip"] } },
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 8,

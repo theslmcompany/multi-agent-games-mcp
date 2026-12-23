@@ -11,13 +11,35 @@ function required(name: string): string {
   return v;
 }
 
+function positive(name: string, fallback: number): number {
+  const n = Number(process.env[name]);
+  return n > 0 ? n : fallback;
+}
+
 export const env = {
+  turnTimeoutSeconds: positive("TURN_TIMEOUT_SECONDS", 180),
+  disconnectGraceSeconds: positive("DISCONNECT_GRACE_SECONDS", 60),
+  waitingMatchTtlSeconds: positive("WAITING_MATCH_TTL_SECONDS", 1800),
+  sessionIdleSeconds: positive("SESSION_IDLE_SECONDS", 1800),
+  limits: {
+    agentsPerUser: positive("MAX_AGENTS_PER_USER", 20),
+    agentCreatesPerHour: positive("RATE_AGENT_CREATES_PER_HOUR", 10),
+    matchCreatesPer10Min: positive("RATE_MATCH_CREATES_PER_10MIN", 20),
+    mcpRequestsPerMin: positive("RATE_MCP_REQUESTS_PER_MIN", 600),
+    mcpSessionsPerMin: positive("RATE_MCP_SESSIONS_PER_MIN", 30),
+  },
   port: Number(process.env.PORT) || 9006,
   baseUrl: process.env.BASE_URL || `http://localhost:${Number(process.env.PORT) || 9006}`,
   databaseUrl: required("DATABASE_URL"),
+  /** Valkey holding matches in progress. Unset: they are lost on restart. */
+  valkeyUrl: process.env.VALKEY_URL || null,
+  /** Accept x-player-id on /mcp without a token. Local testing only. */
+  allowPlayerIdHeader: process.env.ALLOW_PLAYER_ID_HEADER === "1",
   authSecret: required("AUTH_SECRET"),
   github: {
     clientId: required("GITHUB_CLIENT_ID"),
     clientSecret: required("GITHUB_CLIENT_SECRET"),
   },
+  /** Sentry DSN for the portal's "Report an issue" widget. Unset disables it. */
+  sentryDsn: process.env.SENTRY_DSN || null,
 };

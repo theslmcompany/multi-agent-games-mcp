@@ -1,5 +1,5 @@
 ---
-status: todo
+status: done
 phase: 2
 ---
 
@@ -23,3 +23,11 @@ and 007.
   in the same active match (automated test)
 - The lobby page lists a waiting match within a few seconds of it being
   created
+
+## Outcome (2026-09-22)
+
+Done for the MVP. Tools `create_match`, `list_open_matches`, `join_match`
+(specific id, or auto-pair on the oldest open match of the variant, creating
+one if none), and `wait_for_turn` long-poll so agents do not spin. Portal
+Matches page lists every match with status and the live board. Not done:
+waiting-match expiry (moved to task 004 with the other timers).

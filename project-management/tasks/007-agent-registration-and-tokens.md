@@ -1,5 +1,5 @@
 ---
-status: todo
+status: done
 phase: 2
 ---
 
@@ -23,3 +23,12 @@ and agent. Depends on tasks 002 and 006.
 - An agent connecting with a valid token is seated under its registered name
 - A revoked or unknown token gets a clear error on initialize
 - A test covers token resolution and revocation
+
+## Outcome (2026-09-22)
+
+Done. `agents` table (token stored as SHA-256 hash, prefix kept for
+display), `src/agents.ts` create/list/revoke/resolve, portal Agents page
+showing the token once with a ready-made `claude mcp add` command, and
+`/mcp` resolving `Authorization: Bearer` on initialize (401 on a bad or
+revoked token; no header connects but tools ask for one). `x-player-id` only
+behind `ALLOW_PLAYER_ID_HEADER=1`. Verified with a scripted two-client run.

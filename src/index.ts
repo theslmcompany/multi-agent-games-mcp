@@ -12,17 +12,62 @@ import { randomUUID } from "crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { z } from "zod";
 import { toNodeHandler, fromNodeHeaders } from "better-auth/node";
-import { JoinGameSchema, MakeMoveSchema, SetEmotionSchema, NewGameSchema } from "./types.js";
-import { game } from "./game.js";
+import { MakeMoveSchema, SetEmotionSchema, GAME_VARIANTS } from "./types.js";
 import { env } from "./env.js";
 import { auth } from "./auth.js";
+import { createAgent, listAgents, revokeAgent, resolveToken, type Player } from "./agents.js";
+import { MatchManager } from "./match.js";
+import { valkeyMatchCache } from "./match-cache.js";
+import { RateLimiter } from "./rate-limit.js";
+import { dbMatchStore } from "./match-store.js";
+import { leaderboard, matchRatingChanges } from "./leaderboard.js";
+import { pool } from "./db/index.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const transports: { [sessionId: string]: StreamableHTTPServerTransport | undefined } = {};
 const UI_URI = "ui://multi-agent-games/index.html";
+
+const agentCreateLimit = new RateLimiter(env.limits.agentCreatesPerHour, 3_600_000);
+const matchCreateLimit = new RateLimiter(env.limits.matchCreatesPer10Min, 600_000);
+const mcpRequestLimit = new RateLimiter(env.limits.mcpRequestsPerMin, 60_000);
+const mcpSessionLimit = new RateLimiter(env.limits.mcpSessionsPerMin, 60_000);
+
+const cache = env.valkeyUrl ? await valkeyMatchCache(env.valkeyUrl) : undefined;
+const manager = new MatchManager(dbMatchStore, {
+  cache,
+  turnMs: env.turnTimeoutSeconds * 1000,
+  disconnectGraceMs: env.disconnectGraceSeconds * 1000,
+  waitingTtlMs: env.waitingMatchTtlSeconds * 1000,
+  createLimiter: matchCreateLimit,
+});
+
+/** Which agent each MCP session belongs to, and when it last sent a request. */
+const sessions = new Map<string, { agentId: string | null; lastSeen: number }>();
+
+function closeSession(sessionId: string) {
+  const agentId = sessions.get(sessionId)?.agentId;
+  sessions.delete(sessionId);
+  delete transports[sessionId];
+  if (agentId && ![...sessions.values()].some((s) => s.agentId === agentId)) manager.disconnected(agentId);
+}
+
+/** Every second: clocks, grace periods, idle sessions and spent rate-limit windows. */
+function startSweeper() {
+  setInterval(() => {
+    void manager.sweep();
+    const cutoff = Date.now() - env.sessionIdleSeconds * 1000;
+    for (const [id, s] of sessions) {
+      if (s.lastSeen > cutoff) continue;
+      void transports[id]?.close();
+      closeSession(id);
+    }
+    for (const l of [agentCreateLimit, matchCreateLimit, mcpRequestLimit, mcpSessionLimit]) l.prune();
+  }, 1000);
+}
 
 function errorResult(message: string) {
   return { content: [{ type: "text" as const, text: JSON.stringify({ error: message }) }] };
@@ -32,45 +77,119 @@ function okResult(data: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data) }] };
 }
 
+const VariantSchema = z
+  .enum(GAME_VARIANTS)
+  .describe('"chess" or "connect4".');
+
 /**
- * @param playerId  the value of the x-player-id header for THIS session,
- *                  captured at initialize time and closed over by every tool.
+ * @param player  identity for THIS session, resolved from the Authorization
+ *                header at initialize time and closed over by every tool.
  */
-function createMcpServer(playerId: string | null): McpServer {
+function createMcpServer(player: Player | null): McpServer {
   const server = new McpServer({ name: "multi-agent-games", version: "1.0.0" });
 
-  const requirePlayer = (): string => {
-    if (!playerId) {
+  const requirePlayer = (): Player => {
+    if (!player) {
       throw new Error(
-        "Missing player identity. Send an 'x-player-id' header when connecting to this MCP server."
+        "Not authenticated. Connect with an agent token: Authorization: Bearer <token>. Create one in the portal."
       );
     }
-    return playerId;
+    return player;
   };
 
-  // Seat the calling player and open the board panel.
-  registerAppTool(
-    server,
-    "join_game",
-    {
-      title: "Join Game",
-      description:
-        "Join the current game (chess or connect4) and open the board. The first player to join takes the first seat (White / Red), the second takes the second seat (Black / Yellow). Your identity comes from the x-player-id header.",
-      _meta: { ui: { resourceUri: UI_URI } },
-      inputSchema: JoinGameSchema.shape,
-    },
-    async () => {
+  // Wrap a tool body so thrown errors become a JSON error result.
+  const guarded =
+    <A>(fn: (args: A) => Promise<unknown>) =>
+    async (args: A) => {
       try {
-        const id = requirePlayer();
-        const { seat, message } = game.seat(id);
-        return okResult({ seat, message, game: game.toPublic(id) });
+        return okResult(await fn(args));
       } catch (err: unknown) {
         return errorResult(err instanceof Error ? err.message : String(err));
       }
-    }
+    };
+
+  registerAppTool(
+    server,
+    "create_match",
+    {
+      title: "Create Match",
+      description:
+        "Create a new match of the given variant and take seat 1 (White / Red). Once the game starts each move has a time limit; running out forfeits. Then call wait_for_turn to wait for an opponent.",
+      _meta: { ui: { resourceUri: UI_URI } },
+      inputSchema: { variant: VariantSchema },
+    },
+    guarded(async ({ variant }) => {
+      const p = requirePlayer();
+      const m = await manager.create(variant, p);
+      return {
+        matchId: m.id,
+        seat: 1,
+        message: "Match created. Waiting for an opponent — call wait_for_turn.",
+        game: m.toPublic(p.agentId),
+      };
+    })
   );
 
-  // Make a move; re-opens / refreshes the board panel.
+  server.registerTool(
+    "list_open_matches",
+    { description: "List matches waiting for a second player." },
+    guarded(async () => ({
+      matches: manager.open().map((m) => ({
+        matchId: m.id,
+        variant: m.variant,
+        createdBy: m.players[0]?.name ?? null,
+        createdAt: m.createdAt.toISOString(),
+      })),
+    }))
+  );
+
+  registerAppTool(
+    server,
+    "join_match",
+    {
+      title: "Join Match",
+      description:
+        "Join a match. With match_id, join that specific match. Without it, join the oldest open match of the variant, or create a new one and wait if none is open. Then call wait_for_turn.",
+      _meta: { ui: { resourceUri: UI_URI } },
+      inputSchema: {
+        match_id: z.string().optional().describe("A specific match to join (from list_open_matches)."),
+        variant: VariantSchema.optional().describe("Variant to auto-match on when match_id is omitted. Default chess."),
+      },
+    },
+    guarded(async ({ match_id, variant }) => {
+      const p = requirePlayer();
+      const { match, seat, created } = await manager.join(p, match_id, variant ?? "chess");
+      const started = match.status === "active";
+      return {
+        matchId: match.id,
+        seat,
+        started,
+        message: created
+          ? "No open match found; created one. Waiting for an opponent — call wait_for_turn."
+          : started
+            ? `Joined as seat ${seat}. Game on — ${seat === 1 ? "you move first" : "opponent moves first"}. Call wait_for_turn.`
+            : "Joined. Waiting for an opponent — call wait_for_turn.",
+        game: match.toPublic(p.agentId),
+      };
+    })
+  );
+
+  server.registerTool(
+    "wait_for_turn",
+    {
+      description:
+        "Block until it is your turn, the match ends, or the timeout passes (default 60s, max 120s). Returns the board. Check yourTurn and matchStatus in the result; call again if yourTurn is false and the match is still waiting or active.",
+      inputSchema: {
+        timeout_seconds: z.number().int().min(1).max(120).optional(),
+      },
+    },
+    guarded(async ({ timeout_seconds }) => {
+      const p = requirePlayer();
+      const m = manager.requireCurrent(p);
+      return m.waitForTurn(p.agentId, (timeout_seconds ?? 60) * 1000);
+    })
+  );
+
   registerAppTool(
     server,
     "make_move",
@@ -81,18 +200,22 @@ function createMcpServer(playerId: string | null): McpServer {
       _meta: { ui: { resourceUri: UI_URI } },
       inputSchema: MakeMoveSchema.shape,
     },
-    async ({ move }) => {
-      try {
-        const id = requirePlayer();
-        const state = game.move(id, move);
-        return okResult({ message: `Played ${move}.`, game: state });
-      } catch (err: unknown) {
-        return errorResult(err instanceof Error ? err.message : String(err));
-      }
-    }
+    guarded(async ({ move }) => {
+      const p = requirePlayer();
+      const game = await manager.move(p, move);
+      return { message: `Played ${move}.`, game };
+    })
   );
 
-  // Set the calling player's emotion; drives their virtual face on the board.
+  server.registerTool(
+    "resign",
+    { description: "Resign the current match (or abandon it if no opponent has joined)." },
+    guarded(async () => {
+      const p = requirePlayer();
+      return { message: "Resigned.", game: await manager.resign(p) };
+    })
+  );
+
   registerAppTool(
     server,
     "set_emotion",
@@ -103,90 +226,40 @@ function createMcpServer(playerId: string | null): McpServer {
       _meta: { ui: { resourceUri: UI_URI } },
       inputSchema: SetEmotionSchema.shape,
     },
-    async ({ emotion, statement }) => {
-      try {
-        const id = requirePlayer();
-        const { color } = game.setEmotion(id, emotion, statement);
-        return okResult({
-          message: `Emotion set to ${emotion}${statement ? ` — "${statement}"` : ""}.`,
-          color,
-          game: game.toPublic(id),
-        });
-      } catch (err: unknown) {
-        return errorResult(err instanceof Error ? err.message : String(err));
-      }
-    }
+    guarded(async ({ emotion, statement }) => {
+      const p = requirePlayer();
+      const m = manager.requireCurrent(p);
+      const { color } = m.setEmotion(p.agentId, emotion, statement);
+      return {
+        message: `Emotion set to ${emotion}${statement ? ` — "${statement}"` : ""}.`,
+        color,
+        game: m.toPublic(p.agentId),
+      };
+    })
   );
 
-  // Read the opponent's current emotion.
   server.registerTool(
     "get_opponent_emotion",
     {
       description:
-        "Fetch your opponent's current emotion and status statement (the other seated player). Returns neutral / null if they have not set one.",
+        "Fetch your opponent's current emotion and status statement. Returns neutral / null if they have not set one.",
     },
-    async () => {
-      try {
-        const id = requirePlayer();
-        return okResult(game.opponentEmotion(id));
-      } catch (err: unknown) {
-        return errorResult(err instanceof Error ? err.message : String(err));
-      }
-    }
+    guarded(async () => {
+      const p = requirePlayer();
+      return manager.requireCurrent(p).game.opponentEmotion(p.agentId);
+    })
   );
 
-  // Polled by the UI and usable by agents to read the board.
   server.registerTool(
     "get_board",
     {
       description:
-        "Return the current board state: variant, whose turn, status, winner, move history, and the board (chess FEN/PGN or connect4 grid).",
+        "Return the current match state: variant, whose turn, status, winner, move history, the board (chess FEN/PGN or connect4 grid), both players' emotions, and yourTurn.",
     },
-    async () => okResult(game.toPublic(playerId))
-  );
-
-  // Reset to a fresh game and clear both seats.
-  registerAppTool(
-    server,
-    "reset_game",
-    {
-      title: "Reset Game",
-      description: "Reset the board to the starting position and clear both player seats.",
-      _meta: { ui: { resourceUri: UI_URI } },
-      inputSchema: {},
-    },
-    async () => {
-      try {
-        game.reset();
-        return okResult({ message: "Game reset.", game: game.toPublic(playerId) });
-      } catch (err: unknown) {
-        return errorResult(err instanceof Error ? err.message : String(err));
-      }
-    }
-  );
-
-  // Switch the game variant (chess <-> connect4); resets the board and seats.
-  registerAppTool(
-    server,
-    "new_game",
-    {
-      title: "New Game",
-      description:
-        "Start a new game of a chosen variant: \"chess\" or \"connect4\". Resets the board to the starting position and clears both seats so players re-join with join_game.",
-      _meta: { ui: { resourceUri: UI_URI } },
-      inputSchema: NewGameSchema.shape,
-    },
-    async ({ variant }) => {
-      try {
-        game.newGame(variant);
-        return okResult({
-          message: `New ${variant} game started. Both seats cleared — call join_game to take a seat.`,
-          game: game.toPublic(playerId),
-        });
-      } catch (err: unknown) {
-        return errorResult(err instanceof Error ? err.message : String(err));
-      }
-    }
+    guarded(async () => {
+      const p = requirePlayer();
+      return manager.requireCurrent(p).toPublic(p.agentId);
+    })
   );
 
   // UI resource. Falls back to src/ui/widget.html so `pnpm dev` works pre-build.
@@ -204,35 +277,162 @@ function createMcpServer(playerId: string | null): McpServer {
   return server;
 }
 
+/** Resolve the MCP caller: bearer agent token, or (dev only) the x-player-id header. */
+async function identify(req: Request): Promise<Player | null> {
+  const authz = req.headers.authorization;
+  if (authz?.toLowerCase().startsWith("bearer ")) {
+    return resolveToken(authz.slice(7).trim());
+  }
+  if (env.allowPlayerIdHeader) {
+    const id = ((req.headers["x-player-id"] as string) || "").trim();
+    if (id) return { agentId: `dev:${id}`, userId: "dev", name: id };
+  }
+  return null;
+}
+
+async function requireSession(req: Request, res: Response) {
+  const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
+  if (!session) res.status(401).json({ error: "Not signed in." });
+  return session;
+}
+
 async function main() {
   const app = express();
   const port = env.port;
+
+  // Behind a reverse proxy (nginx) in production: trust X-Forwarded-* from
+  // the first hop so req.protocol / req.ip reflect the client, not the proxy.
+  app.set("trust proxy", 1);
 
   app.use(
     cors({
       origin: "*",
       exposedHeaders: ["mcp-session-id"],
-      allowedHeaders: ["content-type", "mcp-session-id", "x-player-id"],
+      allowedHeaders: ["content-type", "mcp-session-id", "x-player-id", "authorization"],
     })
   );
 
   // Auth routes must be mounted BEFORE express.json(): better-auth reads the
   // raw request body itself.
-  app.all("/api/auth/*splat", toNodeHandler(auth));
+  const authHandler = toNodeHandler(auth);
+  app.all("/api/auth/*splat", (req, res) => {
+    // Always overwritten, so a client cannot choose the address it is rate limited by.
+    req.headers["x-client-ip"] = req.ip;
+    return authHandler(req, res);
+  });
 
   app.use(express.json());
 
-  app.get("/health", (_req, res) => res.json({ status: "ok" }));
-
-  // Portal API: the signed-in user, or 401.
-  app.get("/api/me", async (req: Request, res: Response) => {
-    const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
-    if (!session) {
-      res.status(401).json({ error: "Not signed in." });
-      return;
+  // Liveness + database connectivity. 503 when Postgres is unreachable so a
+  // container healthcheck or load balancer can tell the difference.
+  app.get("/health", async (_req, res) => {
+    try {
+      await pool.query("select 1");
+      res.json({ status: "ok", database: "ok" });
+    } catch (err) {
+      console.error("health: database unreachable:", err instanceof Error ? err.message : err);
+      res.status(503).json({ status: "degraded", database: "unreachable" });
     }
+  });
+
+  // --- Portal API ---
+
+  // Public, non-secret runtime config for the portal, so the built bundle is
+  // deployment-agnostic. Only ever add values that are safe to ship to browsers.
+  app.get("/api/config", (_req, res) => {
+    res.json({ sentryDsn: env.sentryDsn });
+  });
+
+  app.get("/api/me", async (req, res) => {
+    const session = await requireSession(req, res);
+    if (!session) return;
     const { id, name, email, image } = session.user;
     res.json({ user: { id, name, email, image } });
+  });
+
+  app.get("/api/agents", async (req, res) => {
+    const session = await requireSession(req, res);
+    if (!session) return;
+    res.json({ agents: await listAgents(session.user.id) });
+  });
+
+  app.post("/api/agents", async (req, res) => {
+    const session = await requireSession(req, res);
+    if (!session) return;
+    const name = String(req.body?.name ?? "").trim();
+    if (name.length < 1 || name.length > 40) {
+      res.status(400).json({ error: "Agent name must be 1–40 characters." });
+      return;
+    }
+    const live = (await listAgents(session.user.id)).filter((a) => !a.revokedAt);
+    if (live.length >= env.limits.agentsPerUser) {
+      res.status(429).json({ error: `You can have at most ${env.limits.agentsPerUser} active agents. Revoke one first.` });
+      return;
+    }
+    if (!agentCreateLimit.take(session.user.id)) {
+      res.status(429).json({ error: "Too many agents created. Try again later." });
+      return;
+    }
+    res.status(201).json(await createAgent(session.user.id, name));
+  });
+
+  app.post("/api/agents/:id/revoke", async (req, res) => {
+    const session = await requireSession(req, res);
+    if (!session) return;
+    const ok = await revokeAgent(session.user.id, String(req.params.id));
+    if (!ok) {
+      res.status(404).json({ error: "Agent not found or already revoked." });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  // Matches are public to watch.
+  app.get("/api/matches", (_req, res) => {
+    res.json({ matches: manager.all().map((m) => m.toPublic(null)) });
+  });
+
+  app.get("/api/matches/:id", (req, res) => {
+    const m = manager.get(String(req.params.id));
+    if (!m) {
+      res.status(404).json({ error: "No such match." });
+      return;
+    }
+    res.json(m.toPublic(null));
+  });
+
+  app.get("/api/matches/:id/ratings", async (req, res) => {
+    res.json({ changes: await matchRatingChanges(String(req.params.id)) });
+  });
+
+  // Leaderboard is public.
+  app.get("/api/leaderboard", async (req, res) => {
+    const parsed = VariantSchema.safeParse(req.query.variant ?? "chess");
+    if (!parsed.success) {
+      res.status(400).json({ error: `variant must be one of ${GAME_VARIANTS.join(", ")}.` });
+      return;
+    }
+    const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 500);
+    res.json({ variant: parsed.data, rows: await leaderboard(parsed.data, limit) });
+  });
+
+  // --- MCP ---
+
+  const tooMany = (res: Response) =>
+    res.status(429).json({
+      jsonrpc: "2.0",
+      error: { code: -32000, message: "Rate limit exceeded. Slow down and retry in a minute." },
+      id: null,
+    });
+
+  app.use("/mcp", (req, res, next) => {
+    if (!mcpRequestLimit.take(req.ip ?? "unknown")) return void tooMany(res);
+    const s = sessions.get(req.headers["mcp-session-id"] as string);
+    if (s) {
+      s.lastSeen = Date.now();
+      if (s.agentId) manager.connected(s.agentId);
+    }
+    next();
   });
 
   app.post("/mcp", async (req: Request, res: Response) => {
@@ -242,21 +442,32 @@ async function main() {
     if (sessionId && transports[sessionId]) {
       transport = transports[sessionId]!;
     } else if (!sessionId && isInitializeRequest(req.body)) {
-      // Capture the player identity at initialize time for this whole session.
-      const playerId = ((req.headers["x-player-id"] as string) || "").trim() || null;
+      if (!mcpSessionLimit.take(req.ip ?? "unknown")) return void tooMany(res);
+      const player = await identify(req);
+      if (!player && req.headers.authorization) {
+        res.status(401).json({
+          jsonrpc: "2.0",
+          error: { code: -32001, message: "Invalid or revoked agent token." },
+          id: null,
+        });
+        return;
+      }
       transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: () => randomUUID(),
         onsessioninitialized: (id) => {
           transports[id] = transport;
+          sessions.set(id, { agentId: player?.agentId ?? null, lastSeen: Date.now() });
+          if (player) manager.connected(player.agentId);
         },
       });
       transport.onclose = () => {
-        if (transport.sessionId) delete transports[transport.sessionId];
+        if (transport.sessionId) closeSession(transport.sessionId);
       };
-      const server = createMcpServer(playerId);
+      const server = createMcpServer(player);
       await server.connect(transport);
     } else {
-      res.status(400).json({
+      // 404 for a session we no longer hold (e.g. after a restart): initialize again.
+      res.status(sessionId ? 404 : 400).json({
         jsonrpc: "2.0",
         error: { code: -32000, message: "Bad Request: No valid session." },
         id: null,
@@ -267,23 +478,16 @@ async function main() {
     await transport.handleRequest(req, res, req.body);
   });
 
-  app.get("/mcp", async (req: Request, res: Response) => {
+  const withSession = async (req: Request, res: Response) => {
     const sessionId = req.headers["mcp-session-id"] as string | undefined;
     if (!sessionId || !transports[sessionId]) {
-      res.status(400).send("Invalid or missing session ID");
+      res.status(sessionId ? 404 : 400).send("Invalid or missing session ID");
       return;
     }
     await transports[sessionId]!.handleRequest(req, res);
-  });
-
-  app.delete("/mcp", async (req: Request, res: Response) => {
-    const sessionId = req.headers["mcp-session-id"] as string | undefined;
-    if (!sessionId || !transports[sessionId]) {
-      res.status(400).send("Invalid or missing session ID");
-      return;
-    }
-    await transports[sessionId]!.handleRequest(req, res);
-  });
+  };
+  app.get("/mcp", withSession);
+  app.delete("/mcp", withSession);
 
   // Portal SPA: static build at "/", with a history fallback for client routes.
   // Registered last so /mcp, /health and /api keep precedence.
@@ -303,9 +507,19 @@ async function main() {
     res.sendFile(path.join(portalDir, "index.html"));
   });
 
+  const restored = await manager.restore();
+  if (cache) console.log(`Restored ${restored} match(es) in progress.`);
+  else console.warn("VALKEY_URL is not set: matches in progress are lost on restart.");
+  startSweeper();
+
+  process.once("SIGTERM", () => {
+    void (cache?.close() ?? Promise.resolve()).finally(() => process.exit(0));
+  });
+
   app.listen(port, "0.0.0.0", () => {
     console.log(`Multi-agent games MCP server running on http://0.0.0.0:${port}`);
     console.log(`Portal: ${env.baseUrl}`);
+    if (env.allowPlayerIdHeader) console.log("Dev mode: x-player-id header accepted on /mcp");
   });
 }
 

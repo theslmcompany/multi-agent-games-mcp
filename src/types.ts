@@ -154,4 +154,6 @@ export interface PublicGame {
   // Identity of the session reading this state (from x-player-id header).
   you: string | null;
   yourColor: Color | null;
+  /** Set by matches while active. */
+  turnSecondsLeft?: number | null;
 }

@@ -9,8 +9,24 @@
   --color-muted: #8b919a;
   --color-accent: #4f8cff;
   --color-danger: #ff6b6b;
+  /* Board materials, shared by the 3D hero and its static fallback. */
+  --color-ivory: #efe6d3;
+  --color-walnut: #6b4a33;
   --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Bricolage Grotesque", system-ui, sans-serif;
 }
 
-html { color-scheme: dark; }
+html { color-scheme: dark; scroll-behavior: smooth; }
 body { @apply bg-surface text-fg font-sans antialiased; }
+
+/* A statement fades in when it changes; nothing else on the page moves on its own. */
+@keyframes statement-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+.statement { animation: statement-in 240ms ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .statement { animation: none; }
+}
