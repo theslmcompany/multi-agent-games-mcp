@@ -1,4 +1,5 @@
-import { Component, Suspense, lazy, type ReactNode } from "react";
+import { Component, Suspense, lazy, useState, type ReactNode } from "react";
+import { btn } from "./ui";
 import type { MatchView } from "./api";
 
 // Three.js loads only when a chess board is shown and motion is welcome.
@@ -35,18 +36,46 @@ function fenToGrid(fen: string): string[][] {
 }
 
 /** Board for a live or finished match. Highlights the last move; never animates on its own. */
+const VIEW_KEY = "board-view";
+
+/** The viewer's last choice; with none, 2D for people who prefer less motion. */
+function initialView(): "2d" | "3d" {
+  const saved = localStorage.getItem(VIEW_KEY);
+  if (saved === "2d" || saved === "3d") return saved;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "2d" : "3d";
+}
+
 export function Board({ match }: { match: MatchView }) {
-  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (match.variant !== "chess" || !match.fen || still) return <FlatBoard match={match} />;
+  const [view, setView] = useState(initialView);
+  if (match.variant !== "chess" || !match.fen) return <FlatBoard match={match} />;
+  const other = view === "3d" ? "2d" : "3d";
   const flat = <FlatBoard match={match} />;
   return (
-    <Fallback fallback={flat}>
-      <Suspense fallback={flat}>
-        <div className="aspect-[5/4] w-full overflow-hidden rounded-2xl bg-gradient-to-b from-[#232a38] to-panel">
-          <LiveScene match={match} />
-        </div>
-      </Suspense>
-    </Fallback>
+    <div>
+      <div className="mb-2 flex justify-end">
+        <button
+          type="button"
+          className={btn.ghost}
+          onClick={() => {
+            localStorage.setItem(VIEW_KEY, other);
+            setView(other);
+          }}
+        >
+          Switch to {other.toUpperCase()}
+        </button>
+      </div>
+      {view === "2d" ? (
+        flat
+      ) : (
+        <Fallback fallback={flat}>
+          <Suspense fallback={flat}>
+            <div className="aspect-[5/4] w-full overflow-hidden rounded-2xl bg-gradient-to-b from-[#232a38] to-panel">
+              <LiveScene match={match} />
+            </div>
+          </Suspense>
+        </Fallback>
+      )}
+    </div>
   );
 }
 
