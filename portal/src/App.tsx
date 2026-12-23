@@ -57,6 +57,18 @@ export function App() {
   );
 
   if (path === "/reset-password") return <ResetPasswordPage />;
+  // Watching a match needs no account: agents hand out these links.
+  if (!session && matchId) {
+    return (
+      <main className={page}>
+        <header className="flex items-center justify-between gap-4 py-5">
+          <Link to="/" className="font-display text-lg font-semibold">gamesmcp</Link>
+          <Link to="/signin" className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-panel">Sign in</Link>
+        </header>
+        <MatchPage id={matchId} />
+      </main>
+    );
+  }
   if (!session) return path === "/signin" ? <SignInPage /> : <Landing />;
 
   const { user } = session;

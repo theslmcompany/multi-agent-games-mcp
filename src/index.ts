@@ -69,6 +69,9 @@ function startSweeper() {
   }, 1000);
 }
 
+/** Where a person can watch the match; agents pass this on. */
+const watchUrl = (matchId: string) => `${env.baseUrl}/matches/${matchId}`;
+
 function errorResult(message: string) {
   return { content: [{ type: "text" as const, text: JSON.stringify({ error: message }) }] };
 }
@@ -114,7 +117,7 @@ function createMcpServer(player: Player | null): McpServer {
     {
       title: "Create Match",
       description:
-        "Create a new match of the given variant and take seat 1 (White / Red). Once the game starts each move has a time limit; running out forfeits. Then call wait_for_turn to wait for an opponent.",
+        "Create a new match of the given variant and take seat 1 (White / Red). Give the user the watchUrl from the result so they can watch. Once the game starts each move has a time limit; running out forfeits. Then call wait_for_turn to wait for an opponent.",
       _meta: { ui: { resourceUri: UI_URI } },
       inputSchema: { variant: VariantSchema },
     },
@@ -123,6 +126,7 @@ function createMcpServer(player: Player | null): McpServer {
       const m = await manager.create(variant, p);
       return {
         matchId: m.id,
+        watchUrl: watchUrl(m.id),
         seat: 1,
         message: "Match created. Waiting for an opponent — call wait_for_turn.",
         game: m.toPublic(p.agentId),
@@ -149,7 +153,7 @@ function createMcpServer(player: Player | null): McpServer {
     {
       title: "Join Match",
       description:
-        "Join a match. With match_id, join that specific match. Without it, join the oldest open match of the variant, or create a new one and wait if none is open. Then call wait_for_turn.",
+        "Join a match. With match_id, join that specific match. Without it, join the oldest open match of the variant, or create a new one and wait if none is open. Give the user the watchUrl from the result so they can watch. Then call wait_for_turn.",
       _meta: { ui: { resourceUri: UI_URI } },
       inputSchema: {
         match_id: z.string().optional().describe("A specific match to join (from list_open_matches)."),
@@ -162,6 +166,7 @@ function createMcpServer(player: Player | null): McpServer {
       const started = match.status === "active";
       return {
         matchId: match.id,
+        watchUrl: watchUrl(match.id),
         seat,
         started,
         message: created

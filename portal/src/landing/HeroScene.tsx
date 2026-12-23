@@ -9,7 +9,7 @@ import { OPERA_GAME_SANS } from "./script";
 // turned-wood silhouettes (lathe geometry), so the whole scene is a few hundred
 // triangles and no assets. This file is a separate chunk; Landing lazy-loads it.
 
-type PieceType = "p" | "n" | "b" | "r" | "q" | "k";
+export type PieceType = "p" | "n" | "b" | "r" | "q" | "k";
 type Side = "w" | "b";
 
 interface Piece {
@@ -31,7 +31,7 @@ const MOVE_SECONDS = 0.65;
 const PAUSE_SECONDS = 1.15;
 const END_SECONDS = 3.5;
 
-function squareToXZ(square: string): [number, number] {
+export function squareToXZ(square: string): [number, number] {
   const file = square.charCodeAt(0) - 97;
   const rank = Number(square[1]) - 1;
   return [file - 3.5, 3.5 - rank]; // white sits at +z, nearest the camera
@@ -114,7 +114,7 @@ function latheOf(profile: Pt[]): THREE.LatheGeometry {
   return geo;
 }
 
-function useGeometries() {
+export function useGeometries() {
   return useMemo(() => {
     const geos = {} as Record<PieceType, THREE.LatheGeometry>;
     for (const t of Object.keys(PROFILES) as PieceType[]) geos[t] = latheOf(PROFILES[t]);
@@ -122,7 +122,7 @@ function useGeometries() {
   }, []);
 }
 
-function useMaterials() {
+export function useMaterials() {
   return useMemo(
     () => ({
       w: new THREE.MeshStandardMaterial({ color: "#efe6d3", roughness: 0.45, metalness: 0.05 }),
@@ -135,26 +135,44 @@ function useMaterials() {
   );
 }
 
+/** Horse head in profile: neck, muzzle, brow and ear, extruded with rounded edges. */
+function horseHeadGeometry(): THREE.ExtrudeGeometry {
+  const s = new THREE.Shape();
+  s.moveTo(-0.2, 0);
+  s.lineTo(0.17, 0);
+  s.quadraticCurveTo(0.19, 0.22, 0.04, 0.36); // throat
+  s.quadraticCurveTo(0.16, 0.34, 0.3, 0.3); // jaw
+  s.lineTo(0.35, 0.42); // muzzle
+  s.quadraticCurveTo(0.2, 0.52, 0.09, 0.66); // face
+  s.lineTo(0.07, 0.82); // ear
+  s.lineTo(-0.02, 0.68);
+  s.quadraticCurveTo(-0.3, 0.56, -0.2, 0); // mane
+  const geo = new THREE.ExtrudeGeometry(s, { depth: 0.16, bevelThickness: 0.05, bevelSize: 0.03, bevelSegments: 3, curveSegments: 10 });
+  geo.translate(0, 0, -0.08);
+  return geo;
+}
+const horseHead = horseHeadGeometry();
+
 // --- Scene pieces ---
 
 type Registry = Map<number, THREE.Group>;
 
-function PieceMesh({
+export function PieceMesh({
   piece,
   registry,
   geos,
   mats,
 }: {
   piece: Piece;
-  registry: Registry;
+  registry?: Registry;
   geos: Record<PieceType, THREE.BufferGeometry>;
   mats: ReturnType<typeof useMaterials>;
 }) {
   const ref = useRef<THREE.Group>(null);
   useEffect(() => {
-    if (ref.current) registry.set(piece.id, ref.current);
+    if (ref.current) registry?.set(piece.id, ref.current);
     return () => {
-      registry.delete(piece.id);
+      registry?.delete(piece.id);
     };
   }, [piece.id, registry]);
 
@@ -164,17 +182,8 @@ function PieceMesh({
     <group ref={ref} position={[x, 0, z]} rotation-y={piece.color === "b" ? Math.PI : 0}>
       <mesh geometry={geos[piece.type]} material={mat} castShadow receiveShadow />
       {piece.type === "n" && (
-        <group position={[0, 0.55, 0]}>
-          <mesh material={mat} castShadow position={[0, 0.3, -0.03]} rotation-x={-0.35}>
-            <boxGeometry args={[0.24, 0.6, 0.26]} />
-          </mesh>
-          <mesh material={mat} castShadow position={[0, 0.55, 0.2]} rotation-x={0.25}>
-            <boxGeometry args={[0.2, 0.2, 0.32]} />
-          </mesh>
-          <mesh material={mat} castShadow position={[0, 0.66, -0.06]}>
-            <boxGeometry args={[0.1, 0.16, 0.12]} />
-          </mesh>
-        </group>
+        /* Drawn facing +x; only slightly turned to the opponent, so the profile reads from behind. */
+        <mesh geometry={horseHead} material={mat} castShadow position={[0, 0.5, 0]} rotation-y={0.55} />
       )}
       {piece.type === "k" && (
         <group position={[0, 1.44, 0]}>
@@ -190,7 +199,7 @@ function PieceMesh({
   );
 }
 
-function Board({ mats }: { mats: ReturnType<typeof useMaterials> }) {
+export function Board({ mats }: { mats: ReturnType<typeof useMaterials> }) {
   const squares = useMemo(() => {
     const out: { x: number; z: number; light: boolean }[] = [];
     for (let f = 0; f < 8; f++)

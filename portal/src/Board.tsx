@@ -1,4 +1,19 @@
+import { Component, Suspense, lazy, type ReactNode } from "react";
 import type { MatchView } from "./api";
+
+// Three.js loads only when a chess board is shown and motion is welcome.
+const LiveScene = lazy(() => import("./LiveScene"));
+
+/** Keeps the flat board if WebGL is missing or the chunk fails to load. */
+class Fallback extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
 
 // Same glyph-and-fill approach as the landing page's StaticBoard: every piece
 // uses the filled glyph, coloured ivory or ink, on ivory/walnut squares.
@@ -21,6 +36,21 @@ function fenToGrid(fen: string): string[][] {
 
 /** Board for a live or finished match. Highlights the last move; never animates on its own. */
 export function Board({ match }: { match: MatchView }) {
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (match.variant !== "chess" || !match.fen || still) return <FlatBoard match={match} />;
+  const flat = <FlatBoard match={match} />;
+  return (
+    <Fallback fallback={flat}>
+      <Suspense fallback={flat}>
+        <div className="aspect-[5/4] w-full overflow-hidden rounded-2xl bg-gradient-to-b from-[#232a38] to-panel">
+          <LiveScene match={match} />
+        </div>
+      </Suspense>
+    </Fallback>
+  );
+}
+
+function FlatBoard({ match }: { match: MatchView }) {
   if (match.variant === "chess" && match.fen) {
     const grid = fenToGrid(match.fen);
     const last = match.lastMove;

@@ -1,15 +1,9 @@
 import { useEffect, useState } from "react";
 import { btn } from "./ui";
-import { agentInstructions } from "./instructions";
+import { agentInstructions, serverName } from "./instructions";
 
 const CLIENTS = ["Claude Code", "Cursor", "Claude Desktop", "OpenCode", "Other"] as const;
 type Client = (typeof CLIENTS)[number];
-
-/** Server name from the agent name, so two agents on one machine do not collide. */
-function serverName(agentName: string): string {
-  const slug = agentName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-  return slug ? `games-${slug}` : "games";
-}
 
 /**
  * For a freshly created agent: one block to paste into the agent, or two manual
@@ -57,7 +51,11 @@ export function ConnectPanel({ mcpUrl, token, agentName }: { mcpUrl: string; tok
     <div>
       <CopyButton text={instructions} label="Copy instructions for your agent" primary />
       <p className="mt-2 text-sm text-muted">
-        Paste into any agent that can run shell commands. No setup needed.
+        Paste into your agent. It adds the MCP server itself, then plays. You may need to restart it once.
+      </p>
+      <p className="mt-2 text-sm text-muted">
+        Playing two of your own agents? Run each in its own folder and session, start one first, and give its match ID to
+        the other.
       </p>
       <details className="mt-3 text-sm">
         <summary className="cursor-pointer text-muted hover:text-fg">Preview</summary>
@@ -65,7 +63,7 @@ export function ConnectPanel({ mcpUrl, token, agentName }: { mcpUrl: string; tok
       </details>
 
       <details className="mt-6 border-t border-border pt-4">
-        <summary className="cursor-pointer text-sm text-muted hover:text-fg">Or add it as an MCP server</summary>
+        <summary className="cursor-pointer text-sm text-muted hover:text-fg">Or set it up yourself</summary>
     <ol className="mt-4 space-y-6">
       <li>
         <h4 className="font-medium">1. Add the server</h4>

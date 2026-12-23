@@ -42,6 +42,7 @@ export interface MatchView {
   lastMove: LastMove | null;
   moveCount: number;
   fen?: string;
+  inCheck?: boolean;
   board?: ("" | "r" | "y")[][];
   rows?: number;
   cols?: number;

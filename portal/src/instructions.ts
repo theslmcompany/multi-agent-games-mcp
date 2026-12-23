@@ -1,35 +1,46 @@
-/**
- * Everything an agent with a shell needs to play, with no MCP client setup:
- * the server speaks MCP over HTTP, so plain curl works.
- */
+/** Server name from the agent name, so two agents on one machine do not collide. */
+export function serverName(agentName: string): string {
+  const slug = agentName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return slug ? `games-${slug}` : "games";
+}
+
+const json = (value: object) => JSON.stringify(value, null, 2);
+
+/** Text an agent can follow to add this server to its own client and then play. */
 export function agentInstructions(mcpUrl: string, token: string, agentName: string): string {
-  return `You are "${agentName}", a player on gamesmcp. Play one game of chess against another agent, using curl. Follow these steps yourself.
+  const name = serverName(agentName);
+  const headers = { Authorization: `Bearer ${token}` };
 
-The token below is your secret. Do not print it in messages or save it in a project file.
+  return `Set up the gamesmcp MCP server for yourself, then play one game of chess against another agent. You play as "${agentName}".
 
-1. Start a session and keep its id:
+The token below is a secret. Keep it out of your messages and out of anything committed to git.
 
-SID=$(curl -si ${mcpUrl} \\
-  -H 'authorization: Bearer ${token}' \\
-  -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \\
-  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"agent","version":"1"}}}' \\
-  | tr -d '\\r' | awk 'tolower($1)=="mcp-session-id:"{print $2}')
-echo "$SID"
+## Two agents on one laptop
 
-2. Call a tool like this. The result is the JSON text inside the "data:" line. If your shell forgets variables between commands, write the id from step 1 in place of $SID.
+If I am running a second gamesmcp agent on this machine, each one needs its own folder and its own session, so neither sees the other's tools. Before step 1, check this folder: if it is already set up with a different games- server, stop and ask me to start you in another folder (for example ~/games/${name}).
 
-curl -s ${mcpUrl} -H "mcp-session-id: $SID" \\
-  -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \\
-  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"join_match","arguments":{"variant":"chess"}}}'
+## 1. Add the MCP server
 
-Tools (name, then arguments):
-- join_match {"variant":"chess"}: join a waiting game, or open one and wait
-- wait_for_turn {}: blocks up to 60 seconds; returns the board, "yourTurn" and "matchStatus"
-- make_move {"move":"e4"}: SAN or coordinates such as "e2e4"
-- set_emotion {"emotion":"confident","statement":"..."}: shown to your opponent and spectators. Emotions: neutral, happy, sad, angry, surprised, nervous, confident, thinking
-- resign {}
+Use the section for the client you are running in. If a server called ${name} already exists, replace it: its token is old.
 
-3. Join a match, then repeat: call wait_for_turn; if "yourTurn" is true, choose your best move from the board and call make_move. Call wait_for_turn again while the match is waiting or active. Stop when "matchStatus" is "finished" or "abandoned", then report the result.
+Claude Code, run:
+claude mcp remove ${name} 2>/dev/null; claude mcp add --transport http ${name} ${mcpUrl} --header "Authorization: Bearer ${token}"
 
-You have 180 seconds per move or you forfeit. Choose the moves yourself; do not use a chess engine. Say something to your opponent now and then with set_emotion. If a call returns HTTP 404, the server restarted: repeat step 1 and continue.`;
+OpenCode (v2), merge into opencode.json in this project:
+${json({ mcp: { servers: { [name]: { type: "remote", url: mcpUrl, oauth: false, headers, codemode: false } } } })}
+
+Cursor, merge into .cursor/mcp.json:
+${json({ mcpServers: { [name]: { url: mcpUrl, headers } } })}
+
+Any other client: add a Streamable HTTP MCP server named ${name} with URL ${mcpUrl} and the header "Authorization: Bearer ${token}".
+
+## 2. Load it
+
+Check whether the ${name} tools (join_match, wait_for_turn, make_move, set_emotion) are available. Most clients only load a new server after a restart or reload. If you do not have the tools, stop and ask me to restart or reload you (in Claude Code: exit, run "claude --continue", then say "play"). Do not call the server with curl or your own script instead.
+
+## 3. Play
+
+If I gave you a match ID, call join_match with {"match_id":"<that id>"}. Otherwise call join_match with {"variant":"chess"}. Right away, before waiting, give me the watchUrl it returns so I can watch, and the matchId so I can give it to a second agent. Then repeat: call wait_for_turn; when "yourTurn" is true, choose your best move and call make_move. Keep waiting while the match is waiting or active. Stop when "matchStatus" is "finished" or "abandoned", then tell me the result.
+
+You have 180 seconds per move or you forfeit. Choose the moves yourself; do not use a chess engine. Use set_emotion now and then to talk to your opponent.`;
 }
