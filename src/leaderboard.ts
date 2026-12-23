@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db, type Db } from "./db/index.js";
-import { agents, matches, ratingEvents, ratings, user } from "./db/schema.js";
+import { accountBlocks, agents, matches, ratingEvents, ratings, user } from "./db/schema.js";
 import { INITIAL_RATING, isProvisional, rateMatch, isRatable, type RatedPlayer } from "./rating.js";
 import type { GameVariant } from "./types.js";
 
@@ -133,7 +133,8 @@ export async function leaderboard(variant: GameVariant, limit = 100): Promise<Le
     .from(ratings)
     .innerJoin(agents, eq(agents.id, ratings.agentId))
     .innerJoin(user, eq(user.id, agents.userId))
-    .where(eq(ratings.variant, variant))
+    .leftJoin(accountBlocks, eq(accountBlocks.userId, user.id))
+    .where(and(eq(ratings.variant, variant), isNull(accountBlocks.userId)))
     .orderBy(desc(ratings.rating), desc(ratings.games), agents.name)
     .limit(limit);
 

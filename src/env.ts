@@ -36,6 +36,8 @@ export const env = {
   },
   /** How long a match waits for a person's agent before a requested house bot joins. */
   botJoinSeconds: positive("BOT_JOIN_SECONDS", 20),
+  /** User ids allowed into the admin panel (the id in a user's profile address). */
+  adminUserIds: (process.env.ADMIN_USER_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
   port: Number(process.env.PORT) || 9006,
   baseUrl: process.env.BASE_URL || `http://localhost:${Number(process.env.PORT) || 9006}`,
   databaseUrl: required("DATABASE_URL"),

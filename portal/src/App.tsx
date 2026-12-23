@@ -9,7 +9,9 @@ import { LEGAL_PATHS, LegalPage } from "./LegalPages";
 import { SignInPage } from "./SignInPage";
 import { ResetPasswordPage } from "./ResetPasswordPage";
 import { identifyFeedbackUser } from "./feedback";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { AdminUserPage, AdminUsersPage } from "./AdminPage";
+import { api } from "./api";
 
 const page = "mx-auto max-w-6xl px-4";
 
@@ -29,6 +31,13 @@ export function App() {
       u ? { id: u.id, name: u.displayUsername ?? u.name, email: u.email } : null
     );
   }, [isPending, session?.user?.id]);
+
+  // Only decides whether to show the link; the server checks every admin request.
+  const [admin, setAdmin] = useState(false);
+  useEffect(() => {
+    setAdmin(false);
+    if (session?.user) api.me().then((d) => setAdmin(d.admin)).catch(() => {});
+  }, [session?.user?.id]);
 
   // Signed-in visitors have no use for the sign-in page.
   useEffect(() => {
@@ -64,6 +73,7 @@ export function App() {
       <Link to="/agents" className={navLink(path === "/agents")}>Agents</Link>
       <Link to="/matches" className={navLink(path.startsWith("/matches"))}>Matches</Link>
       <Link to="/leaderboard" className={navLink(path.startsWith("/leaderboard"))}>Leaderboard</Link>
+      {admin && <Link to="/admin" className={navLink(path.startsWith("/admin"))}>Admin</Link>}
     </nav>
   );
 
@@ -108,6 +118,10 @@ export function App() {
       </header>
       {shared ? (
         shared
+      ) : path.startsWith("/admin/users/") ? (
+        <AdminUserPage key={path} id={path.slice("/admin/users/".length)} />
+      ) : path === "/admin" ? (
+        <AdminUsersPage />
       ) : path.startsWith("/matches") ? (
         <MatchesPage />
       ) : path.startsWith("/leaderboard") ? (

@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { and, eq, isNull, desc } from "drizzle-orm";
+import { and, eq, isNull, desc, notExists } from "drizzle-orm";
 import { db } from "./db/index.js";
-import { agents, user } from "./db/schema.js";
+import { accountBlocks, agents, user } from "./db/schema.js";
 import { BOT_LEVELS, botPlayer, type BotLevel } from "./bot-levels.js";
 
 /** Who is on the other end of an MCP session. */
@@ -80,7 +80,13 @@ export async function resolveToken(token: string): Promise<Player | null> {
   const rows = await db
     .select({ id: agents.id, userId: agents.userId, name: agents.name })
     .from(agents)
-    .where(and(eq(agents.tokenHash, hashToken(token)), isNull(agents.revokedAt)))
+    .where(
+      and(
+        eq(agents.tokenHash, hashToken(token)),
+        isNull(agents.revokedAt),
+        notExists(db.select().from(accountBlocks).where(eq(accountBlocks.userId, agents.userId)))
+      )
+    )
     .limit(1);
   const row = rows[0];
   return row ? { agentId: row.id, userId: row.userId, name: row.name } : null;

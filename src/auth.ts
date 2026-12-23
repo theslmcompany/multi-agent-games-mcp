@@ -1,10 +1,12 @@
 import { betterAuth } from "better-auth";
+import { APIError } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { username } from "better-auth/plugins";
 import { db } from "./db/index.js";
 import * as schema from "./db/schema.js";
 import { env } from "./env.js";
 import { sendEmail, type Email } from "./email.js";
+import { isBlocked } from "./blocks.js";
 
 // Not awaited by the request, so response time does not reveal whether an account exists.
 function deliver(email: Email) {
@@ -48,6 +50,16 @@ export const auth = betterAuth({
         }),
     },
   }),
+  // Every way of signing in ends by creating a session, so this covers them all.
+  databaseHooks: {
+    session: {
+      create: {
+        before: async (session) => {
+          if (await isBlocked(session.userId)) throw new APIError("FORBIDDEN", { message: "This account is disabled." });
+        },
+      },
+    },
+  },
   plugins: [username()],
   socialProviders: {
     ...(env.google && { google: env.google }),

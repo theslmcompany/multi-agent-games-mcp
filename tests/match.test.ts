@@ -205,3 +205,17 @@ describe("reactions", () => {
     expect(await manager.view(id)).toBeNull(); // still allowed to expire
   });
 });
+
+describe("expelling an agent", () => {
+  it("forfeits its active game, drops its open one and leaves others alone", async () => {
+    const id = await start();
+    await manager.expel(B.agentId);
+    expect(await view(id)).toMatchObject({ matchStatus: "finished", result: "resignation", winnerSeat: 1 });
+    const open = await manager.create("chess", C);
+    await manager.expel(C.agentId);
+    expect((await view(open.id)).matchStatus).toBe("abandoned");
+    await manager.expel(C.agentId);
+    await manager.expel("nobody");
+    expect(finished).toEqual([id, open.id]);
+  });
+});

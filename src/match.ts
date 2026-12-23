@@ -457,6 +457,20 @@ export class MatchManager {
     });
   }
 
+  /** Take an agent out of play: its active game is forfeited, its open one dropped. */
+  async expel(agentId: string): Promise<void> {
+    const id = await this.repo.currentOf(agentId);
+    if (!id) return;
+    await this.lock(id, async () => {
+      if (!(await this.repo.get(id))) return;
+      const match = await this.load(id);
+      if (!isLive(match.status) || !match.seatOf(agentId)) return;
+      match.resign(agentId);
+      await this.save(match);
+      await this.saveEnded(match);
+    });
+  }
+
   async setEmotion(player: Player, emotion: Emotion, statement?: string) {
     const { snapshot } = await this.requireCurrent(player);
     return this.lock(snapshot.id, async () => {

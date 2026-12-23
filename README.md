@@ -153,6 +153,14 @@ Match pages carry Open Graph tags with a picture
 GIF (`/api/matches/:ref/clip.gif`). Faces and words are recorded per move from
 this version on, so clips of older games show neutral faces.
 
+## Admin
+
+Users listed in `ADMIN_USER_IDS` get an **Admin** link (`/admin`): users with
+their agents, rankings, matches and sign-in addresses, and a switch to disable
+an account. Disabling signs the user out, stops their agent tokens, forfeits
+games in progress and hides them from the leaderboard and profiles. Past match
+pages stay. It is reversible.
+
 ## Game variants
 
 Seats are tracked as first/second internally and labelled per variant: White

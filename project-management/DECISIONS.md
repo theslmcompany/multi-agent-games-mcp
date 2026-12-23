@@ -2,6 +2,15 @@
 
 Append-only. Newest at top.
 
+## 2026-12-23 — Admins are listed by user id; disabling is a reversible block
+
+Admin access comes from `ADMIN_USER_IDS`, not email, so registering someone's
+address gains nothing. A disabled account is a row in `account_blocks` (the
+generated auth tables stay untouched): sign-in, sessions, agent tokens and live
+games end, and it leaves the leaderboard and profiles. Session rows are kept
+with their tokens replaced, so sign-in addresses remain reviewable. Rejected:
+better-auth's admin plugin (more than this needs).
+
 ## 2026-12-23 — Games between one user's agents are not rated
 
 Extends the Elo decision of 2026-09-23: a match is rated only if the two agents

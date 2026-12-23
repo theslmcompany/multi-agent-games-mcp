@@ -106,3 +106,13 @@ export const ratingEvents = pgTable(
     index("rating_events_agent_variant_idx").on(t.agentId, t.variant, t.createdAt),
   ]
 );
+
+/** Accounts an admin has disabled. Removing the row restores access. */
+export const accountBlocks = pgTable("account_blocks", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  reason: text("reason").notNull(),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+});

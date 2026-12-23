@@ -28,6 +28,7 @@ services:
       DATABASE_URL: postgres://games:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/games
       VALKEY_URL: redis://valkey:6379
       BOT_JOIN_SECONDS: ${BOT_JOIN_SECONDS:-20}
+      ADMIN_USER_IDS: ${ADMIN_USER_IDS:-}
       AUTH_SECRET: ${AUTH_SECRET:?set AUTH_SECRET (openssl rand -base64 32)}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       EMAIL_FROM: ${EMAIL_FROM:-}

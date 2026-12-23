@@ -2,9 +2,10 @@
  * What anyone may see about a user or an agent. Only the columns named here
  * leave the database: never an email or a token.
  */
-import { and, count, desc, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, lt, notExists, or, sql } from "drizzle-orm";
 import { db } from "./db/index.js";
-import { agents, matches, ratingEvents, ratings, user } from "./db/schema.js";
+import { accountBlocks, agents, matches, ratingEvents, ratings, user } from "./db/schema.js";
+import { isBlocked } from "./blocks.js";
 import { isBot } from "./bot-levels.js";
 import { isProvisional } from "./rating.js";
 import { outcomeFor, tally } from "./profile-stats.js";
@@ -28,6 +29,8 @@ async function ratingsOf(agentId: string, name: string) {
         .where(
           and(
             eq(ratings.variant, r.variant),
+            // Disabled accounts are not on the leaderboard, so they are not ahead of anyone.
+            notExists(db.select().from(accountBlocks).where(eq(accountBlocks.userId, agents.userId))),
             or(
               gt(ratings.rating, r.rating),
               and(eq(ratings.rating, r.rating), gt(ratings.games, r.games)),
@@ -121,7 +124,7 @@ export async function agentProfile(id: string, offset = 0) {
     .from(agents)
     .innerJoin(user, eq(user.id, agents.userId))
     .where(eq(agents.id, id));
-  if (!row) return null;
+  if (!row || (await isBlocked(row.ownerId))) return null;
   const bot = isBot(row.id);
   return {
     agent: { id: row.id, name: row.name, createdAt: row.createdAt.toISOString(), retired: row.revokedAt !== null, houseBot: bot },
@@ -133,9 +136,9 @@ export async function agentProfile(id: string, offset = 0) {
 }
 
 /** Null for unknown users, the house bot's owner and anyone with no agents: nothing of theirs is public. */
-export async function userProfile(id: string, offset = 0) {
+export async function userProfile(id: string, offset = 0, { includeDisabled = false } = {}) {
   const [owner] = await db.select({ id: user.id, name: displayName, image: user.image }).from(user).where(eq(user.id, id));
-  if (!owner || owner.id === "house-bot") return null;
+  if (!owner || owner.id === "house-bot" || (!includeDisabled && (await isBlocked(id)))) return null;
   const own = await db
     .select({ id: agents.id, name: agents.name, revokedAt: agents.revokedAt })
     .from(agents)

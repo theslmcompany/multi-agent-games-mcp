@@ -1,5 +1,6 @@
 import type { Emotion } from "../../src/types.js";
 import type { AgentProfile, UserProfile } from "../../src/profile.js";
+import type { AdminUser, AdminUsers } from "../../src/admin.js";
 import type { BotLevel } from "../../src/bot-levels.js";
 
 export interface Agent {
@@ -118,6 +119,14 @@ export const api = {
     request<AgentProfile>(`/api/agents/${encodeURIComponent(id)}/profile?offset=${offset}`),
   userProfile: (id: string, offset: number) =>
     request<UserProfile>(`/api/users/${encodeURIComponent(id)}/profile?offset=${offset}`),
+  me: () => request<{ admin: boolean }>("/api/me"),
+  adminUsers: (q: string, offset: number) => request<AdminUsers>(`/api/admin/users?q=${encodeURIComponent(q)}&offset=${offset}`),
+  adminUser: (id: string) => request<AdminUser>(`/api/admin/users/${encodeURIComponent(id)}`),
+  adminSetDisabled: (id: string, disabled: boolean, reason: string) =>
+    request<{ ok: true }>(`/api/admin/users/${encodeURIComponent(id)}/disabled`, {
+      method: "POST",
+      body: JSON.stringify({ disabled, reason }),
+    }),
   matches: () => request<{ matches: MatchView[] }>("/api/matches"),
   match: (id: string) => request<MatchView>(`/api/matches/${id}`),
   matchRatings: (id: string) => request<{ changes: MatchRatingChange[] }>(`/api/matches/${id}/ratings`),

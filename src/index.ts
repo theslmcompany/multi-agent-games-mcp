@@ -41,6 +41,8 @@ import { dbMatchStore } from "./match-store.js";
 import { leaderboard, matchRatingChanges } from "./leaderboard.js";
 import { pool } from "./db/index.js";
 import { agentProfile, userProfile } from "./profile.js";
+import { adminUsers, adminUser, setDisabled } from "./admin.js";
+import { isBlocked } from "./blocks.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -331,7 +333,21 @@ async function identify(req: Request): Promise<Player | null> {
 async function requireSession(req: Request, res: Response) {
   const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
   if (!session) res.status(401).json({ error: "Not signed in." });
+  else if (await isBlocked(session.user.id)) {
+    res.status(403).json({ error: "This account is disabled." });
+    return null;
+  }
   return session;
+}
+
+const isAdmin = (userId: string) => env.adminUserIds.includes(userId);
+
+/** Like requireSession, but to anyone else the admin routes look absent. */
+async function requireAdmin(req: Request, res: Response) {
+  const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
+  if (session && isAdmin(session.user.id)) return session;
+  res.status(404).json({ error: "Not found." });
+  return null;
 }
 
 async function main() {
@@ -389,7 +405,7 @@ async function main() {
     const session = await requireSession(req, res);
     if (!session) return;
     const { id, name, email, image } = session.user;
-    res.json({ user: { id, name, email, image } });
+    res.json({ user: { id, name, email, image }, admin: isAdmin(id) });
   });
 
   app.get("/api/agents", async (req, res) => {
@@ -531,6 +547,52 @@ async function main() {
 
   app.get("/api/matches/:ref/image.png", (req, res) => sendPicture(req, res, "png"));
   app.get("/api/matches/:ref/clip.gif", (req, res) => sendPicture(req, res, "gif"));
+
+  // --- Admin ---
+
+  const offsetOf = (req: Request) => Math.min(Math.max(Math.trunc(Number(req.query.offset)) || 0, 0), 100_000);
+
+  app.get("/api/admin/users", async (req, res) => {
+    if (!(await requireAdmin(req, res))) return;
+    res.json(await adminUsers(String(req.query.q ?? "").slice(0, 100), offsetOf(req)));
+  });
+
+  app.get("/api/admin/users/:id", async (req, res) => {
+    if (!(await requireAdmin(req, res))) return;
+    const found = await adminUser(String(req.params.id));
+    if (!found) res.status(404).json({ error: "No such user." });
+    else res.json(found);
+  });
+
+  // A JSON body is required, so another site's form cannot post here.
+  app.post("/api/admin/users/:id/disabled", async (req, res) => {
+    const session = await requireAdmin(req, res);
+    if (!session) return;
+    const body = z.object({ disabled: z.boolean(), reason: z.string().max(500).default("") }).safeParse(req.body);
+    if (!body.success) {
+      res.status(400).json({ error: "Send { disabled: boolean, reason?: string }." });
+      return;
+    }
+    const id = String(req.params.id);
+    if (body.data.disabled && isAdmin(id)) {
+      res.status(400).json({ error: "An admin account cannot be disabled." });
+      return;
+    }
+    const agentIds = await setDisabled(id, session.user.id, body.data.disabled, body.data.reason);
+    if (!agentIds) {
+      res.status(404).json({ error: "No such user." });
+      return;
+    }
+    if (body.data.disabled) {
+      for (const [sessionId, s] of sessions) {
+        if (!s.agentId || !agentIds.includes(s.agentId)) continue;
+        void transports[sessionId]?.close();
+        closeSession(sessionId);
+      }
+      for (const agentId of agentIds) await manager.expel(agentId);
+    }
+    res.json({ ok: true });
+  });
 
   // Profiles are public.
   const profileRoute = (load: (id: string, offset: number) => Promise<object | null>, missing: string) =>
