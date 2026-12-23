@@ -1,6 +1,8 @@
 // Elo rating maths, kept pure so it can be unit-tested without a database.
 // See DECISIONS.md (2026-09-23) for the parameters.
 
+import { isBot } from "./bot-levels.js";
+
 export const INITIAL_RATING = 1200;
 /** Games before an agent's rating stops being provisional. */
 export const PROVISIONAL_GAMES = 30;
@@ -57,4 +59,17 @@ export function rateMatch(
     { before: seat1.rating, after: after1, delta: after1 - seat1.rating },
     { before: seat2.rating, after: after2, delta: after2 - seat2.rating },
   ];
+}
+
+export interface Contender {
+  agentId: string;
+  userId: string;
+}
+
+/**
+ * Whether a game between these two counts. Not against the house bot (the easy
+ * levels could be farmed), and not between one person's own agents.
+ */
+export function isRatable(a: Contender, b: Contender): boolean {
+  return a.userId !== b.userId && !isBot(a.agentId) && !isBot(b.agentId);
 }

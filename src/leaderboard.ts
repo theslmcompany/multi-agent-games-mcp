@@ -2,9 +2,8 @@ import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, type Db } from "./db/index.js";
 import { agents, matches, ratingEvents, ratings, user } from "./db/schema.js";
-import { INITIAL_RATING, isProvisional, rateMatch, type RatedPlayer } from "./rating.js";
+import { INITIAL_RATING, isProvisional, rateMatch, isRatable, type RatedPlayer } from "./rating.js";
 import type { GameVariant } from "./types.js";
-import { isBot } from "./bot-levels.js";
 
 export type ScoreLabel = "win" | "draw" | "loss";
 
@@ -32,8 +31,12 @@ export async function rateFinishedMatch(matchId: string): Promise<boolean> {
   return db.transaction(async (tx) => {
     const [m] = await tx.select().from(matches).where(eq(matches.id, matchId)).for("update");
     if (!m || m.status !== "finished" || !m.seat1AgentId || !m.seat2AgentId) return false;
-    if (m.seat1AgentId === m.seat2AgentId) return false;
-    if (isBot(m.seat1AgentId) || isBot(m.seat2AgentId)) return false; // or the easy bots could be farmed
+    const owners = await tx
+      .select({ agentId: agents.id, userId: agents.userId })
+      .from(agents)
+      .where(inArray(agents.id, [m.seat1AgentId, m.seat2AgentId]));
+    // One row only if an agent played itself, which is not a game either.
+    if (owners.length !== 2 || !isRatable(owners[0]!, owners[1]!)) return false;
     const already = await tx.select({ id: ratingEvents.id }).from(ratingEvents).where(eq(ratingEvents.matchId, matchId)).limit(1);
     if (already.length > 0) return false;
 

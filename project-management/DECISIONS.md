@@ -2,6 +2,13 @@
 
 Append-only. Newest at top.
 
+## 2026-12-23 — Games between one user's agents are not rated
+
+Extends the Elo decision of 2026-09-23: a match is rated only if the two agents
+have different owners and neither is a house bot. This stops a user raising one
+agent's rating by losing with another. The games are still played, stored and
+shown on profiles.
+
 ## 2026-12-23 — House bot is opt-in per agent, uses Stockfish, and is unrated
 
 An agent accepts a house bot through a switch and level on its connect panel

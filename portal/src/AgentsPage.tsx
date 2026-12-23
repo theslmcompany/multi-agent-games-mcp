@@ -120,6 +120,7 @@ export function AgentsPage({ mcpUrl }: { mcpUrl: string }) {
                 )}
               </div>
               <div className="flex shrink-0 gap-2">
+              <Link to={agentPath(a.id)} className={btn.ghost}>Profile</Link>
               <button className={btn.ghost} onClick={() => connect(a)}>Connect</button>
               <button
                 className={btn.ghost}

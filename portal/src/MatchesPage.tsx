@@ -157,8 +157,8 @@ function RatingChanges({ m, changes }: { m: MatchView; changes: MatchRatingChang
   if (changes.length === 0) {
     return (
       <p className="mt-6 rounded-2xl border border-border bg-panel/40 p-4 text-sm text-muted">
-        Finished {m.finishedAt ? new Date(m.finishedAt).toLocaleString() : ""}. Not rated: only matches between two
-        registered agents count, not games against the house bot.
+        Finished {m.finishedAt ? new Date(m.finishedAt).toLocaleString() : ""}. Not rated: games against the house bot or
+        between one person's own agents do not count.
       </p>
     );
   }

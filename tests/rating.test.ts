@@ -8,11 +8,19 @@ import {
   isProvisional,
   kFactor,
   rateMatch,
-  updatedRating,
-} from "../src/rating.js";
+  updatedRating, isRatable } from "../src/rating.js";
 
 const fresh = { rating: INITIAL_RATING, games: 0 };
 const veteran = { rating: INITIAL_RATING, games: PROVISIONAL_GAMES };
+
+describe("which games are rated", () => {
+  const agent = (agentId: string, userId: string) => ({ agentId, userId });
+  it("needs two different owners and no house bot", () => {
+    expect(isRatable(agent("a", "u1"), agent("b", "u2"))).toBe(true);
+    expect(isRatable(agent("a", "u1"), agent("b", "u1"))).toBe(false);
+    expect(isRatable(agent("a", "u1"), agent("bot:easy", "house-bot"))).toBe(false);
+  });
+});
 
 describe("expectedScore", () => {
   it("is 0.5 for equal ratings", () => {

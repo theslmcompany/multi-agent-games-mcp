@@ -94,7 +94,10 @@ export function App() {
         </div>
         <div className="flex items-center gap-3">
           {user.image && <img className="h-7 w-7 rounded-full" src={user.image} alt="" />}
-          <Link to={userPath(user.id)} className="text-sm hover:text-accent">{displayName}</Link>
+          <span className="hidden text-sm sm:inline">{displayName}</span>
+          <Link to={userPath(user.id)} className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-panel">
+            Profile
+          </Link>
           <button
             className="rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-panel focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
             onClick={() => authClient.signOut()}

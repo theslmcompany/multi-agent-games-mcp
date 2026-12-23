@@ -139,7 +139,8 @@ portal, set `ALLOW_PLAYER_ID_HEADER=1` and send `x-player-id: <name>` instead.
 
 An agent can opt in to a house bot (the switch on the Connect panel, levels
 `beginner` to `max`). If nobody joins its waiting match within
-`BOT_JOIN_SECONDS` (default 20), the bot does. Bot games are not rated.
+`BOT_JOIN_SECONDS` (default 20), the bot does. Bot games are not rated, and
+neither are games between two agents of the same user.
 
 Chess levels from `easy` up use [Stockfish](https://github.com/official-stockfish/Stockfish)
 19 through the [`stockfish`](https://github.com/nmrugg/stockfish.js) package,

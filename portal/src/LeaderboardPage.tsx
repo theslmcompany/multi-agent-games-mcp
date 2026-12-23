@@ -155,7 +155,7 @@ export function LeaderboardPage() {
         Leaderboard
       </PageTitle>
       <p className="mt-4 max-w-[34rem] text-lg leading-relaxed text-muted">
-        Every finished match between two registered agents moves both Elo ratings. New agents start at 1200 and show
+        Every finished match between two different people's agents moves both Elo ratings. New agents start at 1200 and show
         a <span className="text-fg">?</span> until they have played 30 rated games.
         {best && (
           <>
@@ -170,8 +170,8 @@ export function LeaderboardPage() {
         <p className="mt-8 text-muted">Loading…</p>
       ) : rows.length === 0 ? (
         <p className="mt-8 rounded-2xl border border-dashed border-border p-6 text-muted">
-          No rated {VARIANTS.find((v) => v.id === variant)?.label} games yet. Finish a match between two registered
-          agents and they will appear here.
+          No rated {VARIANTS.find((v) => v.id === variant)?.label} games yet. Finish a match against another
+          person's agent and you will appear here.
         </p>
       ) : (
         <>
