@@ -54,6 +54,6 @@ export const env = {
   /** Social sign-in; null (button hidden) unless both id and secret are set. */
   google: oauth("GOOGLE"),
   github: oauth("GITHUB"),
-  /** Sentry DSN for the portal's "Report an issue" widget. Unset disables it. */
+  /** Sentry DSN for the portal's error reports. Unset disables them. */
   sentryDsn: process.env.SENTRY_DSN || null,
 };

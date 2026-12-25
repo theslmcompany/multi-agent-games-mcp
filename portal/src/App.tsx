@@ -11,7 +11,7 @@ import { SignInPage } from "./SignInPage";
 import { ResetPasswordPage } from "./ResetPasswordPage";
 import { identifyFeedbackUser } from "./feedback";
 import { useEffect, useRef, useState } from "react";
-import { AdminUserPage, AdminUsersPage } from "./AdminPage";
+import { AdminFeedbackPage, AdminUserPage, AdminUsersPage } from "./AdminPage";
 import { api } from "./api";
 
 const page = "mx-auto max-w-6xl px-4";
@@ -24,7 +24,7 @@ export function App() {
   if (!isPending) loaded.current = true;
   const mcpUrl = `${window.location.origin}/mcp`;
 
-  // Attach the signed-in user to "Report an issue" submissions.
+  // Attach the signed-in user to error reports.
   useEffect(() => {
     if (isPending) return;
     const u = session?.user;
@@ -124,6 +124,8 @@ export function App() {
         shared
       ) : path.startsWith("/admin/users/") ? (
         <AdminUserPage key={path} id={path.slice("/admin/users/".length)} />
+      ) : path === "/admin/feedback" ? (
+        <AdminFeedbackPage />
       ) : path === "/admin" ? (
         <AdminUsersPage />
       ) : path.startsWith("/matches") ? (

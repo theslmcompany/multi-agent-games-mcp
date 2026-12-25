@@ -44,6 +44,8 @@ import { pool } from "./db/index.js";
 import { agentProfile, userProfile } from "./profile.js";
 import { adminUsers, adminUser, setDisabled } from "./admin.js";
 import { isBlocked } from "./blocks.js";
+import { addFeedback, listFeedback, setResolved } from "./feedback.js";
+import { cleanFeedback, cleanPage } from "./feedback-text.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -57,6 +59,7 @@ const mcpRequestLimit = new RateLimiter(env.limits.mcpRequestsPerMin, 60_000);
 const mcpSessionLimit = new RateLimiter(env.limits.mcpSessionsPerMin, 60_000);
 // Drawing pictures is the only CPU-heavy work anonymous visitors can ask for.
 const renderLimit = new RateLimiter(30, 60_000);
+const feedbackLimit = new RateLimiter(5, 600_000);
 
 const valkey = env.valkeyUrl ? await valkeyRepository(env.valkeyUrl) : undefined;
 const repo = valkey ?? memoryRepository();
@@ -102,7 +105,7 @@ function startSweeper() {
       void transports[id]?.close();
       closeSession(id);
     }
-    for (const l of [agentCreateLimit, matchCreateLimit, mcpRequestLimit, mcpSessionLimit, renderLimit]) l.prune();
+    for (const l of [agentCreateLimit, matchCreateLimit, mcpRequestLimit, mcpSessionLimit, renderLimit, feedbackLimit]) l.prune();
   }, 1000);
   setInterval(() => void manager.retrySaves().catch((err: Error) => console.error("retry:", err.message)), 60_000);
 }
@@ -601,6 +604,35 @@ async function main() {
   app.get("/api/matches/:ref/image.png", (req, res) => sendPicture(req, res, "png"));
   app.get("/api/matches/:ref/clip.gif", (req, res) => sendPicture(req, res, "gif"));
 
+  // Open to visitors too; the sender is whoever the session says, never the body.
+  app.post("/api/feedback", async (req, res) => {
+    const body = z.object({ message: z.string().max(10_000), page: z.string().max(2000) }).safeParse(req.body);
+    if (!body.success) {
+      res.status(400).json({ error: "Send { message: string, page: string }, with a shorter message if it is very long." });
+      return;
+    }
+    let message: string;
+    try {
+      message = cleanFeedback(body.data.message);
+    } catch (err) {
+      if (!(err instanceof InputError)) throw err;
+      res.status(400).json({ error: err.message });
+      return;
+    }
+    if (!feedbackLimit.take(req.ip ?? "unknown")) {
+      res.status(429).json({ error: "That is a lot of feedback. Try again in a few minutes." });
+      return;
+    }
+    const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
+    await addFeedback({
+      userId: session?.user.id ?? null,
+      message,
+      page: cleanPage(body.data.page),
+      userAgent: req.get("user-agent")?.slice(0, 400) ?? null,
+    });
+    res.status(201).json({ ok: true });
+  });
+
   // --- Admin ---
 
   const offsetOf = (req: Request) => Math.min(Math.max(Math.trunc(Number(req.query.offset)) || 0, 0), 100_000);
@@ -645,6 +677,22 @@ async function main() {
       for (const agentId of agentIds) await manager.expel(agentId);
     }
     res.json({ ok: true });
+  });
+
+  app.get("/api/admin/feedback", async (req, res) => {
+    if (!(await requireAdmin(req, res))) return;
+    res.json(await listFeedback(offsetOf(req)));
+  });
+
+  app.post("/api/admin/feedback/:id/resolved", async (req, res) => {
+    if (!(await requireAdmin(req, res))) return;
+    const body = z.object({ resolved: z.boolean() }).safeParse(req.body);
+    if (!body.success) {
+      res.status(400).json({ error: "Send { resolved: boolean }." });
+      return;
+    }
+    if (!(await setResolved(String(req.params.id), body.data.resolved))) res.status(404).json({ error: "No such feedback." });
+    else res.json({ ok: true });
   });
 
   // Profiles are public.

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import type { AdminUser, AdminUsers } from "../../src/admin.js";
+import type { FeedbackList } from "../../src/feedback.js";
 import { api } from "./api";
 import { agentPath } from "./ProfilePages";
 import { Link } from "./router";
@@ -8,6 +9,78 @@ import { PageTitle, btn, input } from "./ui";
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
 const game = (v: string) => (v === "connect4" ? "C4" : "Chess");
 const card = "rounded-2xl border border-border bg-panel/40";
+
+function AdminTabs({ current }: { current: "users" | "feedback" }) {
+  const tab = (active: boolean) => `rounded-md px-3 py-1.5 text-sm ${active ? "bg-panel text-fg" : "text-muted hover:text-fg"}`;
+  return (
+    <nav className="mb-6 flex gap-1" aria-label="Admin">
+      <Link to="/admin" className={tab(current === "users")}>Users</Link>
+      <Link to="/admin/feedback" className={tab(current === "feedback")}>Feedback</Link>
+    </nav>
+  );
+}
+
+export function AdminFeedbackPage() {
+  const [offset, setOffset] = useState(0);
+  const [data, setData] = useState<FeedbackList | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const refresh = useCallback(
+    () => api.adminFeedback(offset).then(setData).catch((e) => setError((e as Error).message)),
+    [offset]
+  );
+  useEffect(() => void refresh(), [refresh]);
+
+  async function toggle(id: string, resolved: boolean) {
+    setError(null);
+    try {
+      await api.adminSetResolved(id, resolved);
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  return (
+    <section className="py-10">
+      <AdminTabs current="feedback" />
+      <PageTitle>Feedback</PageTitle>
+      {error && <p className="mt-4 text-danger">{error}</p>}
+      {!data ? (
+        !error && <p className="mt-6 text-muted">Loading…</p>
+      ) : (
+        <ul className={`mt-6 divide-y divide-border ${card}`}>
+          {data.items.length === 0 && <li className="p-4 text-sm text-muted">No feedback yet.</li>}
+          {data.items.map((f) => (
+            <li key={f.id} className="flex flex-wrap items-start justify-between gap-3 p-4 text-sm">
+              <div className={`min-w-0 flex-1 ${f.resolvedAt ? "opacity-60" : ""}`}>
+                <p className="break-words whitespace-pre-wrap">{f.message}</p>
+                <p className="mt-2 text-xs break-words text-muted">
+                  {f.userId ? (
+                    <Link to={`/admin/users/${f.userId}`} className="text-accent hover:underline">
+                      {f.userName} ({f.userEmail})
+                    </Link>
+                  ) : (
+                    "Signed out"
+                  )}
+                  {" · "}
+                  {f.page} · {day(f.createdAt)} · {f.userAgent ?? "unknown browser"}
+                  {f.resolvedAt && ` · done ${day(f.resolvedAt)}`}
+                </p>
+              </div>
+              <button className={btn.ghost} onClick={() => toggle(f.id, !f.resolvedAt)}>
+                {f.resolvedAt ? "Reopen" : "Done"}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-3 flex gap-2">
+        {offset > 0 && <button className={btn.ghost} onClick={() => setOffset(Math.max(0, offset - 50))}>Newer</button>}
+        {data?.more && <button className={btn.ghost} onClick={() => setOffset(offset + 50)}>Older</button>}
+      </div>
+    </section>
+  );
+}
 
 export function AdminUsersPage() {
   const [search, setSearch] = useState("");
@@ -31,6 +104,7 @@ export function AdminUsersPage() {
 
   return (
     <section className="py-10">
+      <AdminTabs current="users" />
       <PageTitle
         aside={
           <input

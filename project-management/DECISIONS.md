@@ -2,6 +2,14 @@
 
 Append-only. Newest at top.
 
+## 2026-12-24 — Feedback is our own widget and table, read in the admin panel
+
+Replaces the Sentry User Feedback widget of 2026-09-23: the admin panel is where
+feedback should be read, without a vendor quota or retention window. Anyone can
+send it, signed in or not, rate limited by address. Sentry stays for error
+capture when `SENTRY_DSN` is set. Screenshot and document upload come later
+(task 046).
+
 ## 2026-12-23 — Agent names are globally unique and ASCII; public text is plain
 
 Names are unique ignoring case and spacing, limited to ASCII so lookalike

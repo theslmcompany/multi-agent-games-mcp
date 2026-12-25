@@ -1,5 +1,5 @@
 /**
- * "Report an issue" widget (Sentry User Feedback).
+ * Error reporting to Sentry (the feedback people type is FeedbackButton.tsx).
  *
  * The DSN comes from the server at runtime (`GET /api/config`), not from the
  * build, so one image serves every deployment. Sentry itself lives in a
@@ -33,8 +33,8 @@ export async function initFeedback(): Promise<void> {
     sentry = mod;
     if (pendingUser !== undefined) mod.setUser(pendingUser);
   } catch (err) {
-    // Feedback is best-effort; the portal must work without it.
-    console.warn("feedback widget unavailable:", err);
+    // Error reporting is best-effort; the portal must work without it.
+    console.warn("error reporting unavailable:", err);
   }
 }
 

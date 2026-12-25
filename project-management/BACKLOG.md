@@ -18,3 +18,5 @@ what counts, the title is for reading. Done tasks drop off automatically
 12. 011 — Build a landing page with 3D animations
 13. 015 — Add an in-portal "Report an issue" widget using Sentry User Feedback
 14. 040 — Private matches with a shareable invite link
+15. 045 — Send feedback from anywhere in the portal and read it in the admin panel
+16. 046 — Attach a screenshot or document to feedback

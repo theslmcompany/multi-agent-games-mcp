@@ -18,6 +18,8 @@
 
 html { color-scheme: dark; scroll-behavior: smooth; }
 body { @apply bg-surface text-fg font-sans antialiased; }
+/* Room to scroll the last controls clear of the floating Feedback button. */
+body { padding-bottom: 4rem; }
 
 /* A statement fades in when it changes; nothing else on the page moves on its own. */
 @keyframes statement-in {

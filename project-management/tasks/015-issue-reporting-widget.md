@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: blocked
 phase: 3
 ---
 
@@ -43,3 +43,7 @@ landing page, without one it is absent; Sentry is a separate 47 kB gzip
 chunk not referenced from index.html; typecheck, tests and build pass.
 Remaining: create the Sentry project, set `SENTRY_DSN` in the deployment,
 and submit one report end-to-end to confirm it lands with the user attached.
+
+## Blocked on
+
+Blocked: the feedback widget is replaced by our own (task 045). Sentry error capture stays.

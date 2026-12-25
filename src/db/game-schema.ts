@@ -131,3 +131,18 @@ export const agentNames = pgTable("agent_names", {
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
 });
+
+/** Feedback sent from the portal, by a signed-in user or not. */
+export const feedback = pgTable(
+  "feedback",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    message: text("message").notNull(),
+    page: text("page").notNull(),
+    userAgent: text("user_agent"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    resolvedAt: timestamp("resolved_at"),
+  },
+  (t) => [index("feedback_created_at_idx").on(t.createdAt)]
+);

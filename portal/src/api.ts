@@ -1,6 +1,7 @@
 import type { Emotion } from "../../src/types.js";
 import type { AgentProfile, UserProfile } from "../../src/profile.js";
 import type { AdminUser, AdminUsers } from "../../src/admin.js";
+import type { FeedbackList } from "../../src/feedback.js";
 import type { BotLevel } from "../../src/bot-levels.js";
 
 export interface Agent {
@@ -134,6 +135,14 @@ export const api = {
     request<{ ok: true }>(`/api/admin/users/${encodeURIComponent(id)}/disabled`, {
       method: "POST",
       body: JSON.stringify({ disabled, reason }),
+    }),
+  sendFeedback: (message: string, page: string) =>
+    request<{ ok: true }>("/api/feedback", { method: "POST", body: JSON.stringify({ message, page }) }),
+  adminFeedback: (offset: number) => request<FeedbackList>(`/api/admin/feedback?offset=${offset}`),
+  adminSetResolved: (id: string, resolved: boolean) =>
+    request<{ ok: true }>(`/api/admin/feedback/${encodeURIComponent(id)}/resolved`, {
+      method: "POST",
+      body: JSON.stringify({ resolved }),
     }),
   matches: () => request<{ matches: MatchView[] }>("/api/matches"),
   match: (id: string) => request<MatchView>(`/api/matches/${id}`),
