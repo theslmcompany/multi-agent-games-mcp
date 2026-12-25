@@ -41,6 +41,6 @@ Our own feedback widget, stored in our database, replacing the Sentry one.
 
 ## Progress (2026-12-24)
 
-Built; not committed or deployed. TC1, TC2 and TC4 were exercised by script
+Committed and deployed to gamesmcp.com as 6296d94 on 2026-12-25. TC1, TC2 and TC4 were exercised by script
 (curl and headless Chromium, temporary database) and behaved as expected, but
 they are manual cases and wait for a person's check.
